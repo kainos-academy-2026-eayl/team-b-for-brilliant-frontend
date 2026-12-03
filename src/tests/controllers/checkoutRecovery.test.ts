@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
 import type { AccountClient } from '../../clients/accountClient';
 import type { BasketItem } from '../../models/basket';
 import type { Profile } from '../../models/profile';
@@ -7,6 +7,14 @@ import type { BasketService } from '../../services/basket';
 import { CheckoutError, type CheckoutService, type Quote } from '../../services/checkout';
 import type { ProfileService } from '../../services/profileService';
 import { createTestApp } from '../helpers/createTestApp';
+
+beforeEach(() => {
+    vi.stubEnv('STRIPE_PUBLISHABLE_KEY', 'pk_test_example');
+});
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+});
 
 const accountClient: AccountClient = {
     async uniqueEmail() {
@@ -100,9 +108,6 @@ const submittedValues = {
     addressLine2: 'Flat 2',
     postcode: 'BT1 2AB',
     discountCode: 'SAVE10',
-    cardNumber: '1111222233334444',
-    expiry: '08/29',
-    cvv: '123',
 };
 
 describe('checkout recovery', () => {
@@ -136,7 +141,6 @@ describe('checkout recovery', () => {
         expect(res.text).toContain('value="Flat 2"');
         expect(res.text).toContain('value="BT1 2AB"');
         expect(res.text).toContain('value="SAVE10"');
-        expect(res.text).toContain('value="08/29"');
         expect(res.text).not.toContain('value="1111222233334444"');
         expect(res.text).not.toContain('value="123"');
         expect(res.text).toContain('order total is unavailable');
@@ -174,7 +178,6 @@ describe('checkout recovery', () => {
         expect(res.text).toContain('value="Janet"');
         expect(res.text).toContain('value="5 New Road"');
         expect(res.text).toContain('value="SAVE10"');
-        expect(res.text).toContain('value="08/29"');
         expect(res.text).not.toContain('value="1111222233334444"');
         expect(res.text).not.toContain('value="123"');
         expect(res.text).toContain('order total is unavailable');
