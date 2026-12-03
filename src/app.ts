@@ -22,6 +22,7 @@ import { createProfileRouter } from './controllers/profile';
 import { createAccountRouter } from './controllers/register';
 import { createRegistrationDetailsRouter } from './controllers/registrationDetails';
 import { verifyEmailRouter } from './controllers/verifyEmail';
+import { createStripeWebhookProxy } from './controllers/stripeWebhookProxy';
 import { csrfProtection } from './middleware/csrf';
 import { createBrowserState } from './middleware/browserState';
 import { createAuthentication } from './middleware/authentication';
@@ -99,6 +100,9 @@ export function createApp(options: AppOptions = {}): Express {
     express.static(path.resolve('public/images'), { index: false, redirect: false }),
   );
   app.use('/assets', express.static(path.resolve('src/public')));
+
+  // Before body parsers, sessions and CSRF: Stripe calls this directly and signs the raw body
+  app.use('/webhooks/stripe', createStripeWebhookProxy());
 
   app.use(
     '/products/:productID/edit',

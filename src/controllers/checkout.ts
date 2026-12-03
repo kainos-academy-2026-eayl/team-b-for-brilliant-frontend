@@ -21,9 +21,6 @@ const FIELD_MESSAGES = {
     addressLine1: 'Enter the first line of the address (up to 100 characters)',
     addressLine2: 'Address line 2 must be 100 characters or fewer',
     postcode: 'Enter a valid UK postcode, like BT7 1NT',
-    cardNumber: 'Enter a 16-digit card number',
-    expiry: 'Enter a card expiry date in the future, like 08/29',
-    cvv: 'Enter the 3-digit security code',
 } as const;
 
 type FieldName = keyof typeof FIELD_MESSAGES;
@@ -37,9 +34,6 @@ const FIELD_ORDER: FieldName[] = [
     'addressLine1',
     'addressLine2',
     'postcode',
-    'cardNumber',
-    'expiry',
-    'cvv',
 ];
 
 const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
@@ -56,9 +50,6 @@ interface FormValues {
     postcode: string;
     setAsDefault: boolean;
     discountCode: string;
-    cardNumber: string;
-    expiry: string;
-    cvv: string;
 }
 
 interface PageView {
@@ -106,9 +97,6 @@ function defaultValues(profile: Profile): FormValues {
         postcode: '',
         setAsDefault: false,
         discountCode: '',
-        cardNumber: '',
-        expiry: '',
-        cvv: '',
     };
 }
 
@@ -128,17 +116,7 @@ function readForm(body: unknown, profile?: Profile): FormValues {
         postcode: read('postcode'),
         setAsDefault: read('setAsDefault') === 'yes',
         discountCode: read('discountCode'),
-        cardNumber: read('cardNumber').replace(/[\s-]/g, ''),
-        expiry: read('expiry'),
-        cvv: read('cvv'),
     };
-}
-
-function expiryIsValid(expiry: string): boolean {
-    const match = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(expiry);
-    if (!match) return false;
-    // A card is valid until the end of its expiry month
-    return new Date(2000 + Number(match[2]), Number(match[1]), 1) > new Date();
 }
 
 function validate(values: FormValues): FieldErrors {
@@ -153,10 +131,6 @@ function validate(values: FormValues): FieldErrors {
         if (values.addressLine2.length > 100) errors.addressLine2 = FIELD_MESSAGES.addressLine2;
         if (!UK_POSTCODE.test(values.postcode)) errors.postcode = FIELD_MESSAGES.postcode;
     }
-
-    if (!/^\d{16}$/.test(values.cardNumber)) errors.cardNumber = FIELD_MESSAGES.cardNumber;
-    if (!expiryIsValid(values.expiry)) errors.expiry = FIELD_MESSAGES.expiry;
-    if (!/^\d{3}$/.test(values.cvv)) errors.cvv = FIELD_MESSAGES.cvv;
 
     return errors;
 }
@@ -400,8 +374,7 @@ export function createCheckoutRouter(
                 ? hasSavedAddress(context.profile)
                 : view.values.addressChoice === 'saved',
             savedAddressLines: context.available ? savedAddressLines(context.profile) : [],
-            // The card number and security code are never sent back to the browser
-            values: { ...view.values, cardNumber: '', cvv: '' },
+            values: view.values,
             errors: view.errors,
             errorList: toErrorList(view.errors),
             formError: view.formError,
@@ -521,12 +494,23 @@ export function createCheckoutRouter(
                 return;
             }
 
+            // Checked before placing the order so a misconfigured server can't leave unpayable orders
+            const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY;
+            if (!publishableKey) {
+                console.error('STRIPE_PUBLISHABLE_KEY is not set');
+                await renderPage(res, token, context, 503, {
+                    values,
+                    errors: {},
+                    formError: GENERIC_ERROR,
+                });
+                return;
+            }
+
             let order: PlacedOrder;
             try {
                 order = await checkout.placeOrder(token, {
                     delivery: deliveryFor(values, context.profile),
                     discountCode: values.discountCode,
-                    card: { cardNumber: values.cardNumber, expiry: values.expiry, cvv: values.cvv },
                     ...(context.reorder && { reorderOrderID: context.reorder.orderID }),
                 });
             } catch (error) {
@@ -579,13 +563,25 @@ export function createCheckoutRouter(
             }
 
             res.set('Cache-Control', 'no-store');
-            res.render('checkout-confirmation.njk', {
+            res.render('checkout-payment.njk', {
                 order,
+                publishableKey,
                 savedAsDefault: wantsDefault && !defaultAddressFailed,
                 defaultAddressFailed,
             });
         }),
     );
+
+    // Stripe redirects here after the payment form; the webhook is what actually marks the order paid
+    router.get('/complete', (req, res) => {
+        const status = req.query.redirect_status;
+        res.set('Cache-Control', 'no-store');
+        res.render('checkout-confirmation.njk', {
+            orderID: typeof req.query.orderID === 'string' ? req.query.orderID : '',
+            paymentStatus:
+                status === 'succeeded' || status === 'processing' ? status : 'failed',
+        });
+    });
 
     return router;
 }

@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountClient } from '../../clients/accountClient';
 import type { BasketItem } from '../../models/basket';
 import type { Profile } from '../../models/profile';
@@ -58,9 +58,6 @@ const submittedValues = {
     postcode: 'BT1 1AA',
     setAsDefault: 'yes',
     discountCode: 'SAVE10',
-    cardNumber: '4111 1111 1111 1111',
-    expiry: '12/99',
-    cvv: '123',
 };
 
 function fakeBasket(overrides: Partial<BasketService> = {}): BasketService {
@@ -138,8 +135,13 @@ async function signedInAgent(options: {
     return { agent, csrfToken: checkoutCsrfToken };
 }
 
+beforeEach(() => {
+    vi.stubEnv('STRIPE_PUBLISHABLE_KEY', 'pk_test_example');
+});
+
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
 });
 
 describe('checkout recovery', () => {
@@ -162,13 +164,10 @@ describe('checkout recovery', () => {
         expect(failedPayment.text).toContain('Taylor');
         expect(failedPayment.text).toContain('2 Market Street');
         expect(failedPayment.text).toContain('SAVE10');
-        expect(failedPayment.text).toContain('12/99');
         expect(failedPayment.text).toContain('Your order total is unavailable');
         expect(failedPayment.text).toContain('id="pay-button"');
         expect(failedPayment.text).toMatch(/id="pay-button"[^>]*disabled/);
-        expect(failedPayment.text).not.toContain('4111111111111111');
-        expect(failedPayment.text).toMatch(/id="cardNumber"[^>]*value=""/);
-        expect(failedPayment.text).toMatch(/id="cvv"[^>]*value=""/);
+        expect(failedPayment.text).not.toContain('id="cardNumber"');
         expect(consoleError).toHaveBeenCalled();
 
         getQuote.mockResolvedValue(quote);
@@ -217,13 +216,55 @@ describe('checkout recovery', () => {
             expect(response.text).toContain('Taylor');
             expect(response.text).toContain('2 Market Street');
             expect(response.text).toContain('SAVE10');
-            expect(response.text).toContain('12/99');
             expect(response.text).toContain('Your order items are temporarily unavailable');
             expect(response.text).toMatch(/id="pay-button"[^>]*disabled/);
-            expect(response.text).not.toContain('4111111111111111');
-            expect(response.text).toMatch(/id="cardNumber"[^>]*value=""/);
-            expect(response.text).toMatch(/id="cvv"[^>]*value=""/);
+            expect(response.text).not.toContain('id="cardNumber"');
             expect(getQuote).not.toHaveBeenCalled();
         },
     );
+});
+
+describe('stripe checkout', () => {
+    const paidValues = { ...submittedValues, quotedDiscountCode: submittedValues.discountCode };
+
+    it('sends no card details and shows the Stripe payment page once the order is placed', async () => {
+        const placeOrder = vi
+            .fn<CheckoutService['placeOrder']>()
+            .mockResolvedValue({ ...quote, orderID: 'order-1', clientSecret: 'pi_1_secret_abc' });
+        const { agent, csrfToken } = await signedInAgent({ checkoutService: fakeCheckout({ placeOrder }) });
+
+        const response = await agent.post('/checkout').type('form').send({ _csrf: csrfToken, ...paidValues });
+
+        expect(response.status).toBe(200);
+        expect(response.text).toContain('data-publishable-key="pk_test_example"');
+        expect(response.text).toContain('data-client-secret="pi_1_secret_abc"');
+        expect(placeOrder.mock.calls[0]?.[1]).not.toHaveProperty('card');
+    });
+
+    it('does not place an order when the Stripe publishable key is missing', async () => {
+        vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
+        const placeOrder = vi.fn<CheckoutService['placeOrder']>();
+        const { agent, csrfToken } = await signedInAgent({ checkoutService: fakeCheckout({ placeOrder }) });
+        vi.spyOn(console, 'error').mockImplementation(() => { });
+
+        const response = await agent.post('/checkout').type('form').send({ _csrf: csrfToken, ...paidValues });
+
+        expect(response.status).toBe(503);
+        expect(placeOrder).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['succeeded', 'your order is confirmed'],
+        ['processing', 'Your payment is processing'],
+        ['failed', 'Your payment was not completed'],
+        ['anything-else', 'Your payment was not completed'],
+    ])('shows the right message when Stripe returns %s', async (status, message) => {
+        const { agent } = await signedInAgent();
+
+        const response = await agent.get(`/checkout/complete?orderID=order-1&redirect_status=${status}`);
+
+        expect(response.status).toBe(200);
+        expect(response.text).toContain(message);
+        expect(response.text).toContain('order-1');
+    });
 });

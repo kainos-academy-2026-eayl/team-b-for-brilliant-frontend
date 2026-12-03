@@ -9,6 +9,7 @@ export interface Quote {
 
 export interface PlacedOrder extends Quote {
     orderID: string;
+    clientSecret: string;
 }
 
 export interface ReorderItem {
@@ -42,16 +43,9 @@ export interface DeliveryDetails {
     postcode: string;
 }
 
-export interface CardDetails {
-    cardNumber: string;
-    expiry: string;
-    cvv: string;
-}
-
 export interface CheckoutRequest {
     delivery: DeliveryDetails;
     discountCode: string;
-    card: CardDetails;
     reorderOrderID?: string;
 }
 

@@ -182,36 +182,7 @@
     <div class="checkout-side">
       <section class="card checkout-fieldset" id="payment" aria-labelledby="payment-heading">
         <h2 class="checkout-section-title" id="payment-heading">Payment</h2>
-        <p class="test-mode"><strong>Test mode.</strong> No real payment is taken. Do not enter a real card. Use <strong>4242 4242 4242 4242</strong> to pay successfully. Any other card is declined. Use any future expiry date and any 3 digits.</p>
-        <div class="form-field">
-          <label for="cardNumber">Card number (16 digits)</label>
-          <input id="cardNumber" name="cardNumber" type="text" inputmode="numeric" autocomplete="off" required maxlength="19" pattern="[0-9]{4} [0-9]{4} [0-9]{4} [0-9]{4}" placeholder="4242 4242 4242 4242" value="{{ values.cardNumber }}"{% if errors.cardNumber %} aria-invalid="true" aria-describedby="cardNumber-error"{% endif %}>
-          {% if errors.cardNumber %}<p id="cardNumber-error" class="field-error">{{ errors.cardNumber }}</p>{% endif %}
-        </div>
-        <div class="form-field">
-          <label for="expiry">Expiry date (required)</label>
-          <input
-            id="expiry"
-            name="expiry"
-            type="text"
-            required
-            placeholder="MM/YY"
-            maxlength="5"
-            pattern="(0[1-9]|1[0-2])/[0-9]{2}"
-            autocomplete="off"
-            value="{{ values.expiry }}"
-            {% if errors.expiry %}aria-describedby="expiry-error"{% endif %}
-            {% if errors.expiry %}aria-invalid="true"{% endif %}
-          >
-          {% if errors.expiry %}
-            <p id="expiry-error" class="field-error">{{ errors.expiry }}</p>
-          {% endif %}
-        </div>
-        <div class="form-field">
-          <label for="cvv">Security code (3 digits)</label>
-          <input id="cvv" name="cvv" type="text" inputmode="numeric" autocomplete="off" required maxlength="3" pattern="[0-9]{3}" value="{{ values.cvv }}"{% if errors.cvv %} aria-invalid="true" aria-describedby="cvv-error"{% endif %}>
-          {% if errors.cvv %}<p id="cvv-error" class="field-error">{{ errors.cvv }}</p>{% endif %}
-        </div>
+        <p>You'll enter your card details on the next page. They go securely to Stripe, our payment provider, and never to our servers.</p>
       </section>
 
     <aside class="card checkout-summary" aria-labelledby="summary-heading">
@@ -255,30 +226,6 @@
     var payButton = document.getElementById('pay-button');
     var discountInput = document.getElementById('discountCode');
     var discountRefreshMessage = document.getElementById('discount-refresh-message');
-
-    function restrictDigits(input, limit, groupDigits) {
-      input.addEventListener('input', function () {
-        var digitsBeforeCursor = input.value.slice(0, input.selectionStart).replace(/[^0-9]/g, '').length;
-        var digits = input.value.replace(/[^0-9]/g, '').slice(0, limit);
-        input.value = groupDigits ? digits.replace(/([0-9]{4})(?=[0-9])/g, '$1 ') : digits;
-        var digitPosition = Math.min(digitsBeforeCursor, digits.length);
-        var cursor = digitPosition + (groupDigits && digitPosition > 0 ? Math.floor((digitPosition - 1) / 4) : 0);
-        input.setSelectionRange(cursor, cursor);
-      });
-
-      if (groupDigits) {
-        // Backspace beside a separator should remove a digit rather than recreate the space.
-        input.addEventListener('keydown', function (event) {
-          var start = input.selectionStart;
-          if (event.key === 'Backspace' && start === input.selectionEnd && input.value[start - 1] === ' ') {
-            input.setSelectionRange(start - 2, start);
-          }
-        });
-      }
-    }
-
-    restrictDigits(document.getElementById('cardNumber'), 16, true);
-    restrictDigits(document.getElementById('cvv'), 3, false);
 
     function syncDiscountState() {
       var isStale = discountInput.value.trim() !== discountInput.dataset.quotedCode;

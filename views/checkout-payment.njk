@@ -1,0 +1,51 @@
+{% extends "main.njk" %}
+
+{% block title %}Payment | B-Brilliant{% endblock %}
+
+{% block head %}
+<script src="https://js.stripe.com/v3/"></script>
+<style>
+  .total-row { display: flex; justify-content: space-between; margin: 0 0 0.5rem; }
+  .total-final { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); font-size: 1.25rem; font-weight: 700; }
+  #payment-element { margin: 1.5rem 0; }
+  .order-reference { overflow-wrap: anywhere; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="card" aria-labelledby="payment-heading">
+  <h1 id="payment-heading">Pay for your order</h1>
+
+  <p class="test-mode"><strong>Test mode.</strong> No real payment is taken. Use <strong>4242 4242 4242 4242</strong>, any future expiry date and any 3 digits.</p>
+
+  {% if savedAsDefault %}
+    <p class="alert alert-success" role="status">Your default address has been updated.</p>
+  {% endif %}
+  
+  {% if defaultAddressFailed %}
+    <p class="alert" role="alert">We could not update your default address. You can change it on your account page.</p>
+  {% endif %}
+
+  <p>Order number <strong class="order-reference">{{ order.orderID }}</strong></p>
+
+  <p class="total-row"><span>Subtotal</span><span>£{{ order.subtotal }}</span></p>
+  {% if order.discount != '0.00' %}
+    <p class="total-row"><span>Discount</span><span>−£{{ order.discount }}</span></p>
+  {% endif %}
+  <p class="total-row"><span>Delivery</span><span>£{{ order.delivery }}</span></p>
+  <p class="total-row total-final"><span>Total to pay</span><span>£{{ order.total }}</span></p>
+
+  <form id="payment-form"
+        data-publishable-key="{{ publishableKey }}"
+        data-client-secret="{{ order.clientSecret }}"
+        data-return-url="/checkout/complete?orderID={{ order.orderID | urlencode }}">
+    <div id="payment-element"></div>
+    <p id="payment-message" class="field-error" role="alert" hidden></p>
+    <button type="submit" id="submit-payment" class="button" disabled>Pay £{{ order.total }}</button>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/checkout-payment.js"></script>
+{% endblock %}
