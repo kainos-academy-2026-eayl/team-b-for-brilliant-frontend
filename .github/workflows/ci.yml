@@ -19,7 +19,6 @@ on:
 jobs:
   secret-scan:
     name: Gitleaks secret scan
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
