@@ -76,6 +76,10 @@ jobs:
     needs: secret-scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
@@ -128,6 +132,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     defaults:
       run:
         working-directory: team-b-for-brilliant-backend
@@ -199,6 +207,52 @@ jobs:
       - name: Stop services
         if: always()
         run: docker compose down --volumes --remove-orphans
+
+  security-summary:
+    name: Security scan summary
+    needs: [trivy-fs, docker-compose]
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.fork != true &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download SARIF reports
+        uses: actions/download-artifact@v7
+        with:
+          pattern: sarif-*
+          path: sarif
+          merge-multiple: true
+
+      - name: Build summary
+        env:
+          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
+        run: bash .github/scripts/security-summary.sh sarif summary.md
+
+      - name: Post or update PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          comment_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- security-summary-frontend -->"))][0].id // empty' | head -n 1)"
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F body=@summary.md
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@summary.md
+          fi
+
+      - name: Add summary to job summary
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
   on-merge:
     if: >-
