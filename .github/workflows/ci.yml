@@ -146,14 +146,14 @@ jobs:
 
     steps:
       - name: Checkout backend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend
 
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: team-b-for-brilliant-frontend
 
@@ -162,7 +162,7 @@ jobs:
         id: baseline-checkout
         if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.BASE_SHA }}
           path: team-b-for-brilliant-frontend-baseline
@@ -286,12 +286,12 @@ jobs:
       COOKIE_SECRET: ${{ secrets.COOKIE_SECRET }}
     steps:
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: team-b-for-brilliant-frontend
 
       - name: Checkout backend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
