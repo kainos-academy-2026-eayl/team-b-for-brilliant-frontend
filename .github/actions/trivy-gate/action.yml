@@ -1,0 +1,96 @@
+name: Trivy gate
+description: >-
+  Fails only on NEW fixable HIGH/CRITICAL vulnerabilities. The baseline is scanned
+  first and its findings are turned into an ignore file for the gate scan.
+
+inputs:
+  mode:
+    description: Scan type, `fs` or `image`.
+    required: true
+  label:
+    description: Short name used for report files and messages.
+    required: true
+  target:
+    description: Directory (fs) or image reference (image) to scan.
+    required: true
+  baseline:
+    description: Baseline directory (fs) or image reference (image). Empty when there is no baseline.
+    required: false
+    default: ''
+
+# Report paths are absolute because jobs may set a default working-directory.
+runs:
+  using: composite
+  steps:
+    - name: Create report directory
+      shell: bash
+      run: mkdir -p "$GITHUB_WORKSPACE/trivy-reports"
+
+    - name: Scan baseline
+      if: inputs.baseline != ''
+      uses: aquasecurity/trivy-action@v0.36.0
+      env:
+        TRIVY_IMAGE_SRC: ${{ inputs.mode == 'image' && 'docker' || '' }}
+      with:
+        scan-type: ${{ inputs.mode }}
+        scan-ref: ${{ inputs.baseline }}
+        version: v0.77.0
+        scanners: vuln
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        skip-dirs: ${{ inputs.mode == 'fs' && 'node_modules,.git,.cache,trivy-reports' || '' }}
+        format: json
+        output: ${{ github.workspace }}/trivy-reports/${{ inputs.label }}.baseline.json
+        exit-code: '0'
+
+    - name: Build ignore file from baseline
+      if: inputs.baseline != ''
+      shell: bash
+      env:
+        LABEL: ${{ inputs.label }}
+      run: >-
+        bash "$GITHUB_ACTION_PATH/../../scripts/trivy-baseline-ignore.sh"
+        "$GITHUB_WORKSPACE/trivy-reports/$LABEL.baseline.json" "$GITHUB_WORKSPACE/trivy-reports/$LABEL.ignore.yaml" "$LABEL"
+
+    - name: Warn about missing baseline
+      if: inputs.baseline == ''
+      shell: bash
+      env:
+        LABEL: ${{ inputs.label }}
+        EVENT: ${{ github.event_name }}
+      run: |
+        if [[ "$EVENT" == "push" ]]; then
+          echo "::warning::No baseline for $LABEL on push; reporting only."
+        else
+          echo "::warning::No baseline for $LABEL; failing on ALL fixable HIGH/CRITICAL vulnerabilities."
+        fi
+
+    - name: Gate scan
+      id: gate
+      uses: aquasecurity/trivy-action@v0.36.0
+      env:
+        TRIVY_IMAGE_SRC: ${{ inputs.mode == 'image' && 'docker' || '' }}
+      with:
+        scan-type: ${{ inputs.mode }}
+        scan-ref: ${{ inputs.target }}
+        version: v0.77.0
+        scanners: vuln
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        # The baseline checkout lives inside the workspace, so exclude it from the gate scan.
+        skip-dirs: ${{ inputs.mode == 'fs' && format('node_modules,.git,.cache,trivy-reports,{0}', inputs.baseline != '' && inputs.baseline || 'trivy-baseline') || '' }}
+        trivyignores: ${{ inputs.baseline != '' && format('{0}/trivy-reports/{1}.ignore.yaml', github.workspace, inputs.label) || '' }}
+        # The pull request gate already ran; don't turn main red on pre-existing findings.
+        exit-code: ${{ inputs.baseline == '' && github.event_name == 'push' && '0' || '1' }}
+
+    - name: Report gate failure
+      if: failure() && steps.gate.outcome == 'failure'
+      shell: bash
+      env:
+        LABEL: ${{ inputs.label }}
+      run: |
+        echo "::error title=Trivy ($LABEL)::New HIGH/CRITICAL vulnerabilities with a fix were found. Upgrade the affected packages or base image."
+        {
+          echo "### Trivy ($LABEL) failed"
+          echo "New HIGH/CRITICAL vulnerabilities with an available fix were introduced. See the job log for the table."
+        } >> "$GITHUB_STEP_SUMMARY"

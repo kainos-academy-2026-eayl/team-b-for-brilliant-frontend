@@ -71,6 +71,36 @@ jobs:
       - run: npm run format
       - run: npm test
 
+  trivy-fs:
+    name: Trivy project scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      # The baseline is the code before this change; findings already in it don't fail the build.
+      - name: Checkout baseline
+        id: baseline-checkout
+        if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: trivy-baseline
+
+      - name: Scan project for new vulnerabilities
+        uses: ./.github/actions/trivy-gate
+        with:
+          mode: fs
+          label: project
+          target: .
+          baseline: ${{ steps.baseline-checkout.outcome == 'success' && 'trivy-baseline' || '' }}
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -80,7 +110,7 @@ jobs:
 
   build:
     name: Build
-    needs: e2e
+    needs: [e2e, trivy-fs]
     if: needs.e2e.outputs.result == 'pass'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -104,6 +134,7 @@ jobs:
     env:
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       COOKIE_SECRET: ${{ secrets.COOKIE_SECRET }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
     steps:
       - name: Checkout backend
@@ -117,6 +148,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: team-b-for-brilliant-frontend
+
+      # The baseline image is built from the code before this change, so only new findings fail.
+      - name: Checkout frontend baseline
+        id: baseline-checkout
+        if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: team-b-for-brilliant-frontend-baseline
 
       - name: Setup Node.js for backend
         uses: actions/setup-node@v5
@@ -133,6 +174,24 @@ jobs:
 
       - name: Build and start services
         run: docker compose up --build --wait --wait-timeout 120
+
+      - name: Tag frontend image
+        run: docker tag "$(docker compose images --quiet frontend)" frontend:latest
+
+      - name: Build baseline frontend image
+        id: baseline-image
+        if: steps.baseline-checkout.outcome == 'success'
+        continue-on-error: true
+        working-directory: team-b-for-brilliant-frontend-baseline
+        run: docker build --tag frontend-baseline:latest .
+
+      - name: Trivy frontend image scan
+        uses: ./team-b-for-brilliant-frontend/.github/actions/trivy-gate
+        with:
+          mode: image
+          label: frontend-image
+          target: frontend:latest
+          baseline: ${{ steps.baseline-image.outcome == 'success' && 'frontend-baseline:latest' || '' }}
 
       - name: Check frontend health
         run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
