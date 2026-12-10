@@ -212,12 +212,16 @@ jobs:
     name: Security scan summary
     needs: [trivy-fs, docker-compose]
     if: >-
-      always() &&
+      !cancelled() &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.fork != true &&
       github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Serialize publishing per PR so runs cannot interleave their comment updates.
+    concurrency:
+      group: security-summary-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -242,7 +246,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # A newer commit has been pushed; its own run will publish the current findings.
+          current_sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)"
+          if [[ "$current_sha" != "$HEAD_SHA" ]]; then
+            echo "Skipping: $HEAD_SHA is no longer the PR head ($current_sha)."
+            exit 0
+          fi
+
           comment_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
             --jq '[.[] | select(.body | contains("<!-- security-summary-frontend -->"))][0].id // empty' | head -n 1)"
           if [[ -n "$comment_id" ]]; then
