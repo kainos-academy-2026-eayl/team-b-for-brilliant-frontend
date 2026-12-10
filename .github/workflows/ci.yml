@@ -19,35 +19,47 @@ on:
 jobs:
   secret-scan:
     name: Gitleaks secret scan
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     env:
       GITLEAKS_VERSION: 8.24.3
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install Gitleaks
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | sudo tar -xz -C /usr/local/bin gitleaks
 
-      - name: Scan pull request commits
-        run: gitleaks git --redact --verbose --exit-code 1 --log-opts="${BASE_SHA}..${HEAD_SHA}" .
+      - name: Scan commits for secrets
+        shell: bash
+        run: |
+          : "${BASE_SHA:?Missing base SHA}"
+          : "${HEAD_SHA:?Missing head SHA}"
+
+          if [[ "$BASE_SHA" =~ ^0{40}$ ]]; then
+            # Initial push: scan all history reachable from the new head.
+            log_opts="$HEAD_SHA"
+          else
+            git cat-file -e "${BASE_SHA}^{commit}"
+            log_opts="${BASE_SHA}..${HEAD_SHA}"
+          fi
+
+          gitleaks git --redact --verbose --exit-code 1 \
+            --log-opts="$log_opts" .
 
   lint-test:
     name: Lint and Test
     needs: secret-scan
-    if: ${{ !cancelled() && (github.event_name == 'push' || needs.secret-scan.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
