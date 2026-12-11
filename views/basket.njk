@@ -3,7 +3,7 @@
 {% block title %}Your basket | B-Brilliant{% endblock %}
 
 {% block head %}
-<style>
+<style nonce="{{ cspNonce }}">
   main { max-width: 64rem; }
 
   .basket-title { text-align: center; }

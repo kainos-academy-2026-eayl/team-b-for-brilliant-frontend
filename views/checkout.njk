@@ -11,7 +11,7 @@
 {% block title %}Checkout | B-Brilliant{% endblock %}
 
 {% block head %}
-<style>
+<style nonce="{{ cspNonce }}">
   main { max-width: 64rem; }
   .checkout-title { text-align: center; }
 
@@ -248,7 +248,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ cspNonce }}">
   (function () {
     var form = document.getElementById('checkout-form');
     var newFields = document.getElementById('new-address-fields');
