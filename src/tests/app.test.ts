@@ -1,6 +1,45 @@
 import { once } from 'node:events'
-import { describe, expect, it } from 'vitest'
+import request from 'supertest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+describe('Content Security Policy', () => {
+  it('protects login, error and static responses with a fresh nonce', async () => {
+    const app = createApp()
+    const login = await request(app).get('/login')
+    const nextLogin = await request(app).get('/login')
+    const error = await request(app).post('/login').type('form').send({})
+    const asset = await request(app).get('/static/theme.js')
+
+    expect(login.status).toBe(200)
+    const policy = login.headers['content-security-policy'] as string
+    const nonce = /script-src 'self' 'nonce-([^']+)'/.exec(policy)?.[1]
+    expect(nonce).toBeTruthy()
+    expect(policy).toContain(`style-src 'self' 'nonce-${nonce}'`)
+    expect(policy).toContain("object-src 'none'")
+    expect(policy).toContain("frame-ancestors 'none'")
+    expect(policy).toContain("form-action 'self'")
+    expect(policy).not.toContain("'unsafe-inline'")
+    expect(nextLogin.headers['content-security-policy']).not.toBe(policy)
+    expect(error.status).toBe(403)
+    expect(error.headers['content-security-policy']).toContain("default-src 'self'")
+    expect(asset.status).toBe(200)
+    expect(asset.headers['content-security-policy']).toContain("default-src 'self'")
+  })
+
+  it('permits connections to the configured backend origin', async () => {
+    vi.stubEnv('API_BASE_URL', 'https://backend.example.test/api')
+    const response = await request(createApp()).get('/verify-email')
+
+    expect(response.headers['content-security-policy']).toContain(
+      "connect-src 'self' https://backend.example.test",
+    )
+  })
+})
 
 describe('GET /health', () => {
   it('returns the service status and uptime', async () => {

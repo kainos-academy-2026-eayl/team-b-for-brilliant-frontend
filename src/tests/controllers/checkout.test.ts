@@ -143,6 +143,19 @@ afterEach(() => {
 });
 
 describe('checkout recovery', () => {
+    it('authorizes the checkout inline script and styles with the response nonce', async () => {
+        const { agent } = await signedInAgent();
+        const response = await agent.get('/checkout');
+        const policy = response.headers['content-security-policy'] as string;
+        const nonce = /script-src 'self' 'nonce-([^']+)'/.exec(policy)?.[1];
+
+        expect(response.status).toBe(200);
+        expect(nonce).toBeTruthy();
+        expect(policy).toContain(`style-src 'self' 'nonce-${nonce}'`);
+        expect(response.text).toContain(`<style nonce="${nonce}">`);
+        expect(response.text).toContain(`<script nonce="${nonce}">`);
+    });
+
     it('preserves non-card details when an order and its quote refresh both fail', async () => {
         const getQuote = vi.fn<CheckoutService['getQuote']>().mockResolvedValue(quote);
         const placeOrder = vi

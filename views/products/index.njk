@@ -5,7 +5,7 @@
 {% block main_class %}catalogue{% endblock %}
 
 {% block head %}
-  <style>
+  <style nonce="{{ cspNonce }}">
     {% include "products/products.css" %}
   </style>
   <link rel="stylesheet" href="/static/catalogue.css">

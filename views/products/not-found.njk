@@ -3,7 +3,7 @@
 {% block title %}Product not found | B-Brilliant{% endblock %}
 
 {% block head %}
-  <style>
+  <style nonce="{{ cspNonce }}">
     {% include "products/products.css" %}
   </style>
 {% endblock %}

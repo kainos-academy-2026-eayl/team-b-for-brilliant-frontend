@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
 import nunjucks from 'nunjucks';
 import {
@@ -86,6 +87,26 @@ export function createApp(options: AppOptions = {}): Express {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (isProd) app.set('trust proxy', 1);
+
+  const apiOrigin = process.env.API_BASE_URL
+    ? new URL(process.env.API_BASE_URL).origin
+    : null;
+  app.use((_req, res, next) => {
+    const nonce = randomBytes(16).toString('base64');
+    res.locals.cspNonce = nonce;
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'",
+      `script-src 'self' 'nonce-${nonce}'`,
+      `style-src 'self' 'nonce-${nonce}'`,
+      "img-src 'self' data: http: https:",
+      `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ''}`,
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; '));
+    next();
+  });
 
   nunjucks.configure(path.resolve('views'), {
     autoescape: true,

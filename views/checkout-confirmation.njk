@@ -3,7 +3,7 @@
 {% block title %}Order confirmed | B-Brilliant{% endblock %}
 
 {% block head %}
-<style>
+<style nonce="{{ cspNonce }}">
   .total-row { display: flex; justify-content: space-between; margin: 0 0 0.5rem; }
   .total-final { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); font-size: 1.25rem; font-weight: 700; }
   .confirmation-actions { display: grid; gap: 0.75rem; margin-top: 1.5rem; }

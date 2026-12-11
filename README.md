@@ -347,6 +347,12 @@ confirmed. Dynamic responses use `Cache-Control: no-store`. CSRF protection
 remains required for every state-changing form, with a new CSRF token on sign-in
 and sign-out. No token is stored in localStorage or rendered into HTML.
 
+Responses include a Content Security Policy. Scripts and styles are restricted
+to the frontend origin and per-response nonces for existing inline blocks;
+framing, plugins, and cross-origin form submissions are blocked. Images may also
+load from HTTP(S) or data URLs. Browser connections are limited to the frontend
+and the configured `API_BASE_URL` origin, used by email verification.
+
 ### Home page
 
 `GET /home` requires sign-in and displays up to three visible, published,

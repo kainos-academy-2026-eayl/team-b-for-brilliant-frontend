@@ -3,7 +3,7 @@
 {% block title %}Discounts | B-Brilliant{% endblock %}
 
 {% block head %}
-  <style>
+  <style nonce="{{ cspNonce }}">
     {% include "discounts/discounts.css" %}
   </style>
 {% endblock %}
