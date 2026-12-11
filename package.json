@@ -32,6 +32,7 @@
   "dependencies": {
     "dotenv": "17.4.2",
     "express": "^5.2.1",
+    "helmet": "^9.0.0",
     "husky": "^9.1.7",
     "jsonwebtoken": "^9.0.3",
     "nunjucks": "^3.2.4",
