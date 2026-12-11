@@ -86,7 +86,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           comment_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
-            --jq '[.[] | select(.body | contains("<!-- zap-baseline-summary -->"))][0].id // empty' | head -n 1)"
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- zap-baseline-summary -->")))][0].id // empty' | head -n 1)"
           if [[ -n "$comment_id" ]]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F body=@zap-summary.md
           else
