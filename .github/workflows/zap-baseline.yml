@@ -1,0 +1,94 @@
+name: ZAP baseline scan
+
+on:
+  schedule:
+    # 08:00 UTC every day (GitHub cron is always UTC).
+    - cron: "0 8 * * *"
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions: {}
+
+# Scoped per PR so one PR's request never replaces another's pending run; other triggers get a unique group.
+concurrency:
+  group: zap-baseline-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  zap-baseline:
+    name: ZAP baseline scan
+    if: github.event_name != 'pull_request' || github.event.label.name == 'ZAP'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      # Must be an environment we own; set under Settings > Secrets and variables > Actions > Variables.
+      ZAP_TARGET_URL: ${{ vars.ZAP_TARGET_URL }}
+
+    steps:
+      - name: Check target is configured
+        run: |
+          if [ -z "$ZAP_TARGET_URL" ]; then
+            echo "::error::Set the ZAP_TARGET_URL repository variable to the non-production URL."
+            exit 1
+          fi
+
+      - name: ZAP baseline scan
+        id: zap
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ env.ZAP_TARGET_URL }}
+          allow_issue_writing: false
+          fail_action: false
+
+      - name: Build findings summary
+        if: always()
+        env:
+          SCAN_OUTCOME: ${{ steps.zap.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TRIGGER: ${{ github.event_name }}
+        run: |
+          report=report_json.json
+          {
+            echo "<!-- zap-baseline-summary -->"
+            echo "## ZAP baseline scan"
+            echo
+            echo "Trigger: \`$TRIGGER\` | Commit: \`${GITHUB_SHA::7}\` | [Full report (artifact \`zap_scan\`)]($RUN_URL)"
+            echo
+            if [[ ! -s "$report" ]]; then
+              echo "ZAP ran but did not produce a report (scan step outcome: \`$SCAN_OUTCOME\`). Check the [run logs]($RUN_URL)."
+            else
+              total="$(jq '[.site[].alerts[]] | length' "$report")"
+              if [[ "$total" -eq 0 ]]; then
+                echo "No issues found."
+              else
+                echo "**$total issue type(s) found** (this does not fail the build)."
+                echo
+                echo "| Risk | Issue | Instances |"
+                echo "| --- | --- | --- |"
+                jq -r '[.site[].alerts[]] | sort_by(-(.riskcode | tonumber))[]
+                  | "| \(.riskdesc | sub(" \\(.*\\)$"; "")) | \(.name) | \(.count) |"' "$report"
+              fi
+            fi
+          } > zap-summary.md
+          cat zap-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on PR
+        if: always() && github.event_name == 'pull_request'
+        # Forked PRs get a read-only token; don't fail the run if commenting is not permitted.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          comment_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- zap-baseline-summary -->"))][0].id // empty' | head -n 1)"
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F body=@zap-summary.md
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@zap-summary.md
+          fi
