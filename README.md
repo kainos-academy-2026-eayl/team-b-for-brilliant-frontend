@@ -352,6 +352,10 @@ to the frontend origin and per-response nonces for existing inline blocks;
 framing, plugins, and cross-origin form submissions are blocked. Images may also
 load from HTTP(S) or data URLs. Browser connections are limited to the frontend
 and the configured `API_BASE_URL` origin, used by email verification.
+Helmet also sets `X-Frame-Options: DENY` for older browsers and removes Express's
+`X-Powered-By` header. Helmet's HSTS header is disabled because HTTPS termination
+may be handled outside this service; deployments using HTTPS should configure
+an appropriate HSTS policy at the HTTPS endpoint.
 
 ### Home page
 

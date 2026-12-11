@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
+import helmet from 'helmet';
 import nunjucks from 'nunjucks';
 import {
   type AccountClient,
@@ -87,6 +88,12 @@ export function createApp(options: AppOptions = {}): Express {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (isProd) app.set('trust proxy', 1);
+
+  app.use(helmet({
+    contentSecurityPolicy: false,
+    strictTransportSecurity: false,
+    xFrameOptions: { action: 'deny' },
+  }));
 
   const apiOrigin = process.env.API_BASE_URL
     ? new URL(process.env.API_BASE_URL).origin
