@@ -17,21 +17,21 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
+    "@biomejs/biome": "^2.6.10",
     "@types/express": "5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "26.4.1",
-    "@types/nunjucks": "^3.2.6",
+    "@types/node": "26.6.12",
+    "@types/nunjucks": "^3.2.7",
     "@types/supertest": "^7.2.1",
     "esbuild": "0.28.2",
-    "supertest": "^7.3.1",
-    "tsx": "4.23.13",
+    "supertest": "^7.3.2",
+    "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "dotenv": "17.4.2",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
     "helmet": "^9.0.0",
     "husky": "^9.1.7",
     "jsonwebtoken": "^9.0.3",
