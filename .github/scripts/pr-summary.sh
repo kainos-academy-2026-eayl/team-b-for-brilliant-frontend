@@ -22,6 +22,11 @@ STATE_PREFIX="<!-- pr-summary-state:"
 # Comments from the earlier per-scanner summaries, removed once the combined comment is posted.
 LEGACY_MARKERS=("<!-- security-summary -->" "<!-- security-summary-frontend -->" "<!-- zap-baseline-summary -->")
 MAX_STORED_FINDINGS=100
+# GitHub rejects comments over 65,536 characters; measured in bytes, which is stricter, with headroom.
+MAX_BODY_BYTES=60000
+# Detail levels tried in order until the whole comment fits: shown findings, next steps shown,
+# findings kept in the hidden state, next steps kept in the hidden state.
+DETAIL_LEVELS=("10 12 10 30" "5 8 5 20" "3 5 3 10" "0 3 0 5")
 
 # SARIF severities come from the rule's CVSS-based security-severity when present (Trivy, CodeQL security
 # queries); otherwise from the result level (error -> medium, anything else -> low).
@@ -127,7 +132,7 @@ collect() {
   done
 }
 
-RENDER_FILTER='
+RENDER_DEFS='
   def rank: {"critical":4,"high":3,"medium":2,"low":1,"info":0}[.] // 0;
   def icon: {"critical":"🔴","high":"🟠","medium":"🟡","low":"🔵","info":"⚪"}[.] // "⚪";
   def statuslabel: {"pass":"✅ Passed","warn":"⚠️ Findings","fail":"❌ Failed","error":"❗ Error","skipped":"⏭️ Not run"}[.] // .;
@@ -136,6 +141,7 @@ RENDER_FILTER='
   def firstnn: map(select(. != null)) | first // null;
 
   def actions($r):
+    if $r.compact then ($r.actions // []) else
     ($r.name | clean) as $name
     | ($r.findings // []) as $f
     | ( [ $f[] | select(.severity == "critical" or .severity == "high") ]
@@ -164,7 +170,8 @@ RENDER_FILTER='
         elif $r.status == "error" then
           [{severity: "medium", text: ("\($name): no result was produced, re-run the scan and check its logs" + (if $r.url then " ([details](\($r.url)))" else "" end))}]
         else [] end )
-    + ($r.actions // []);
+    + ($r.actions // [])
+    end;
 
   def row($r):
     "| " + (if $r.url then "[\($r.name | clean)](\($r.url))" else ($r.name | clean) end)
@@ -176,15 +183,29 @@ RENDER_FILTER='
 
   def details($r):
     ($r.findings // []) as $f
-    | ([($f | length), (($r.counts // {}) | [.[]] | add // 0)] | max) as $total
-    | if ($f | length) == 0 then empty else
+    | ([($r.total // 0), ($f | length), (($r.counts // {}) | [.[]] | add // 0)] | max) as $total
+    | ($f | sort_by(-(.severity | rank)))[:$topn] as $shown
+    | if $total == 0 or ($shown | length) == 0 then empty else
         ( ["<details><summary><b>\($r.name | clean)</b>: \($total) finding\(if $total == 1 then "" else "s" end)</summary>", ""]
-        + [ ($f | sort_by(-(.severity | rank)))[:$topn][]
+        + [ $shown[]
             | "- \(.severity | icon) \(.title | clean)" + (if .location then " (`\(.location | clean)`)" else "" end) ]
-        + (if $total > $topn then ["- _…and \($total - $topn) more" + (if $r.url then " ([see the full report](\($r.url)))" else "" end) + "_"] else [] end)
+        + (if $total > ($shown | length) then ["- _…and \($total - ($shown | length)) more" + (if $r.url then " ([see the full report](\($r.url)))" else "" end) + "_"] else [] end)
         + ["", "</details>", ""] ) | join("\n")
       end;
 
+  # Reduces a result to what later renders need: counts, link, next steps and a few findings. Safe to apply repeatedly.
+  def compact:
+    (.counts //= (. as $r | ["critical", "high", "medium", "low"]
+        | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
+    | .total //= ([((.findings // []) | length), ((.counts | [.[]] | add) // 0)] | max)
+    | .actions = (actions(.) | sort_by(-(.severity | rank)) | map(.text |= .[0:300]) | .[:$maxstoreacts])
+    | .findings = ((.findings // []) | sort_by(-(.severity | rank)) | .[:$storen]
+        | map({severity, title: (.title | tostring | .[0:140]),
+               location: ((.location // null) | if . == null then null else (tostring | .[0:140]) end)}))
+    | .compact = true;
+'
+
+RENDER_MAIN='
   . as $results
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
   | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
@@ -213,9 +234,18 @@ RENDER_FILTER='
       "",
       "<sub>" + ([ (if $head != "" then "Commit `\($head[0:7])`" else empty end),
                   (if $sectab != "" then "[Security tab](\($sectab))" else empty end),
-                  "Updated by CI; a new push refreshes this comment" ] | join(" · ")) + "</sub>"
+                  "Updated by CI; a new push refreshes this comment" ] | join(" · ")) + "</sub>",
+      (if $trimmed then "<sub>Some details were trimmed to fit GitHub\u0027s comment size limit; use the report links for the full list.</sub>" else null end)
     ] | map(select(. != null)) | join("\n")
 '
+
+decode_state() {
+  local bin
+  bin="$(mktemp)"
+  base64 --decode <<< "$1" > "$bin" 2> /dev/null || true
+  if gzip -t "$bin" 2> /dev/null; then gunzip -c "$bin"; else cat "$bin"; fi
+  rm -f "$bin"
+}
 
 render() {
   local existing="$1" results_dir="$2" source="$3" out="$4"
@@ -224,29 +254,39 @@ render() {
   if [[ "$existing" != "-" && -s "$existing" ]]; then
     encoded="$(grep -o "${STATE_PREFIX}[A-Za-z0-9+/=]*" "$existing" | head -n 1 | sed "s/^${STATE_PREFIX}//" || true)"
     if [[ -n "$encoded" ]]; then
-      prev="$(base64 --decode <<< "$encoded" 2> /dev/null | jq -c 'if type == "array" then . else [] end' 2> /dev/null || echo '[]')"
+      prev="$(decode_state "$encoded" | jq -c 'if type == "array" then . else [] end' 2> /dev/null || echo '[]')"
       [[ -n "$prev" ]] || prev='[]'
     fi
   fi
 
   new_files=("$results_dir"/*.json)
   if [[ ${#new_files[@]} -gt 0 ]]; then
-    merged="$(jq -s --arg source "$source" '
+    merged="$(jq -s -c --arg source "$source" '
       .[0] as $prev | (.[1:] | map(. + {source: $source})) as $new
       | ($prev | map(select(.source != $source))) + $new
-      | map(.counts //= (. as $r | ["critical", "high", "medium", "low"]
-          | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
       | sort_by(.source)' <(echo "$prev") "${new_files[@]}")"
   else
     merged="$(jq -c --arg source "$source" 'map(select(.source != $source)) | sort_by(.source)' <<< "$prev")"
   fi
 
-  {
-    jq -r --arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}" \
-      --argjson topn 10 --argjson maxacts 12 "$RENDER_FILTER" <<< "$merged"
-    echo
-    echo "${STATE_PREFIX}$(jq -c . <<< "$merged" | base64 | tr -d '\n') -->"
-  } > "$out"
+  # Retry with less detail until the body plus the hidden state fits; counts and report links are always kept.
+  local level topn maxacts storen maxstore trimmed=false compacted body state size
+  for level in "${DETAIL_LEVELS[@]}"; do
+    read -r topn maxacts storen maxstore <<< "$level"
+    local args=(--arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}"
+      --argjson topn "$topn" --argjson maxacts "$maxacts" --argjson storen "$storen"
+      --argjson maxstoreacts "$maxstore" --argjson trimmed "$trimmed")
+    compacted="$(jq -c "${args[@]}" "$RENDER_DEFS"$'\n'"map(compact)" <<< "$merged")"
+    body="$(jq -r "${args[@]}" "$RENDER_DEFS"$'\n'"$RENDER_MAIN" <<< "$compacted")"
+    state="$(jq -c . <<< "$compacted" | gzip -n -9 | base64 | tr -d '\n')"
+    printf '%s\n\n%s%s -->\n' "$body" "$STATE_PREFIX" "$state" > "$out"
+    size="$(wc -c < "$out")"
+    if [[ "$size" -le "$MAX_BODY_BYTES" ]]; then
+      return 0
+    fi
+    trimmed=true
+  done
+  echo "::warning::The PR summary is still $size bytes after trimming; GitHub may reject it."
 }
 
 publish() {
