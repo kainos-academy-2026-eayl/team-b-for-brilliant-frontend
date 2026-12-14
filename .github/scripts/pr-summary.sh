@@ -139,7 +139,7 @@ RENDER_FILTER='
     ($r.name | clean) as $name
     | ($r.findings // []) as $f
     | ( [ $f[] | select(.severity == "critical" or .severity == "high") ]
-        | group_by(.package // .rule)
+        | group_by([(.package // .rule), .version, .fix])
         | map(. as $g | $g[0] as $x
             | ([$g[].severity | rank] | max) as $top
             | {severity: ({"4":"critical","3":"high"}[$top | tostring]),
