@@ -139,6 +139,8 @@ jobs:
   docker-compose:
     name: Docker Compose
     needs: build
+    # Overrides the implicit success(), which would skip this job when the Dependabot-skipped e2e ancestor is skipped.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
