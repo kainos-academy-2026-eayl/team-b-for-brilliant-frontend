@@ -20,6 +20,8 @@ permissions: {}
 jobs:
   dispatch:
     name: Dispatch and wait for test harness
+    # Dependabot cannot read E2E_DISPATCH_TOKEN, including on its own branch pushes.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:

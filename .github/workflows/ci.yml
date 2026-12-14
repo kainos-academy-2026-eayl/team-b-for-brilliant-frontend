@@ -108,14 +108,23 @@ jobs:
   e2e:
     name: Test harness gate
     needs: lint-test
+    # Dependabot PRs cannot read E2E_DISPATCH_TOKEN, so the harness is not dispatched for them.
+    if: github.actor != 'dependabot[bot]'
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
       E2E_DISPATCH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
 
   build:
     name: Build
-    needs: [e2e, trivy-fs]
-    if: needs.e2e.outputs.result == 'pass'
+    needs: [lint-test, e2e, trivy-fs]
+    if: >-
+      !cancelled() &&
+      needs.lint-test.result == 'success' &&
+      needs.trivy-fs.result == 'success' &&
+      (
+        needs.e2e.outputs.result == 'pass' ||
+        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -130,6 +139,8 @@ jobs:
   docker-compose:
     name: Docker Compose
     needs: build
+    # Overrides the implicit success(), which would skip this job when the Dependabot-skipped e2e ancestor is skipped.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -145,6 +156,17 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
     steps:
+      # Dependabot PRs cannot read repository secrets, so they use throwaway values.
+      - name: Generate throwaway secrets for Dependabot
+        if: github.actor == 'dependabot[bot]'
+        working-directory: .
+        run: |
+          for name in JWT_SECRET COOKIE_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
       - name: Checkout backend
         uses: actions/checkout@v5
         with:
