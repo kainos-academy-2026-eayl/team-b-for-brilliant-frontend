@@ -187,7 +187,7 @@ RENDER_FILTER='
 
   . as $results
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
-  | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
+  | ($results | map([((.findings // []) | length), ((.counts // {}) | [.[]] | add // 0)] | max) | add // 0) as $found
   | ([$results[] | actions(.)[]] | sort_by(-(.severity | rank))) as $acts
   | (["critical", "high", "medium", "low"] | map(. as $s | [$results[] | sevcount(.; $s)] | add // 0)) as $tot
   | [
@@ -197,7 +197,9 @@ RENDER_FILTER='
       (if ($results | length) == 0 then "No scan results yet."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
        elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
-       else "✅ **All scans passed** with no findings." end),
+       elif ($results | any(.status == "skipped")) then "⏭️ **Some scans did not run**; review the results below."
+       elif ($results | all(.status == "pass")) then "✅ **All scans passed** with no findings."
+       else "⚠️ **Not all scans passed**; review the results below." end),
       "",
       "| Scanner | Result | 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low |",
       "| --- | --- | --- | --- | --- | --- |",
