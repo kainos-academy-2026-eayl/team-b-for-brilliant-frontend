@@ -1,0 +1,29 @@
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Review dependency changes
+        id: review
+        uses: actions/dependency-review-action@v5
+        continue-on-error: true
+        with:
+          warn-only: true
+          fail-on-scopes: runtime, development, unknown
+
+      - name: Report review failure
+        if: steps.review.outcome == 'failure'
+        run: |
+          echo "::warning::Dependency review failed. Check the review step logs."
+          echo "Dependency review failed. Check the review step logs." >> "$GITHUB_STEP_SUMMARY"
