@@ -105,6 +105,49 @@ jobs:
           target: .
           baseline: ${{ steps.baseline-checkout.outcome == 'success' && 'trivy-baseline' || '' }}
 
+  codeql:
+    name: CodeQL code scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-and-quality
+          config: |
+            paths-ignore:
+              - node_modules
+              - dist
+              - src/generated
+
+      # Report-only: findings are tracked in the Security tab rather than failing the build.
+      # Fork pull requests get a read-only token and cannot upload.
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: codeql
+          output: ${{ runner.temp }}/codeql
+          upload: ${{ github.event.pull_request.head.repo.fork == true && 'never' || 'always' }}
+
+      - name: Upload SARIF for PR summary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        uses: actions/upload-artifact@v6
+        with:
+          name: sarif-codeql
+          path: ${{ runner.temp }}/codeql/*.sarif
+          retention-days: 1
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -232,7 +275,7 @@ jobs:
 
   security-summary:
     name: Security scan summary
-    needs: [trivy-fs, docker-compose]
+    needs: [trivy-fs, docker-compose, codeql]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
