@@ -7,6 +7,26 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+describe('security headers', () => {
+  it('prevents framing and hides Express on pages, errors and static assets', async () => {
+    const app = createApp()
+    const responses = await Promise.all([
+      request(app).get('/login'),
+      request(app).post('/login').type('form').send({}),
+      request(app).get('/static/theme.js'),
+    ])
+
+    expect(responses.map((response) => response.status)).toEqual([200, 403, 200])
+    for (const response of responses) {
+      expect(response.headers['x-frame-options']).toBe('DENY')
+      expect(response.headers['x-powered-by']).toBeUndefined()
+    }
+    expect(responses[0]?.headers['content-security-policy']).toContain(
+      "frame-ancestors 'none'",
+    )
+  })
+})
+
 describe('Content Security Policy', () => {
   it('protects login, error and static responses with a fresh nonce', async () => {
     const app = createApp()
