@@ -54,7 +54,6 @@ jobs:
         run: |
           report=report_json.json
           {
-            echo "<!-- zap-baseline-summary -->"
             echo "## ZAP baseline scan"
             echo
             echo "Trigger: \`$TRIGGER\` | Commit: \`${GITHUB_SHA::7}\` | [Full report (artifact \`zap_scan\`)]($RUN_URL)"
@@ -77,18 +76,71 @@ jobs:
           } > zap-summary.md
           cat zap-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Comment on PR
+      # The combined PR scan summary comment is built from this result by the publish job.
+      - name: Build result for PR summary
         if: always() && github.event_name == 'pull_request'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p zap-result
+          report=report_json.json
+          if [[ -s "$report" ]]; then
+            jq --arg url "$RUN_URL" '
+              {id: "zap", name: "ZAP baseline scan", url: $url, findingsKnown: true,
+               findings: [.site[].alerts[]
+                 | {severity: ({"3": "high", "2": "medium", "1": "low"}[.riskcode | tostring] // "info"),
+                    rule: .name,
+                    title: "\(.name) (\(.count) instance\(if (.count | tonumber) == 1 then "" else "s" end))"}]}
+              | . + {status: (if (.findings | length) > 0 then "warn" else "pass" end)}' "$report" > zap-result/zap.json
+          else
+            jq -n --arg url "$RUN_URL" \
+              '{id: "zap", name: "ZAP baseline scan", url: $url, findingsKnown: false, findings: [], status: "error"}' > zap-result/zap.json
+          fi
+
+      - name: Upload result for PR summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: zap-result
+          path: zap-result/zap.json
+          retention-days: 1
+
+  publish:
+    name: Update PR scan summary
+    needs: zap-baseline
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.zap-baseline.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Shared with the CI workflow so the two never update the combined comment at the same time.
+    concurrency:
+      group: pr-summary-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download ZAP result
+        uses: actions/download-artifact@v7
+        with:
+          name: zap-result
+          path: results
+
+      - name: Update PR scan summary
         # Forked PRs get a read-only token; don't fail the run if commenting is not permitted.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
+        run: bash .github/scripts/pr-summary.sh publish results zap
+
+      - name: Add summary to job summary
         run: |
-          comment_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- zap-baseline-summary -->")))][0].id // empty' | head -n 1)"
-          if [[ -n "$comment_id" ]]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F body=@zap-summary.md
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@zap-summary.md
+          if [[ -f summary.md ]]; then
+            cat summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
