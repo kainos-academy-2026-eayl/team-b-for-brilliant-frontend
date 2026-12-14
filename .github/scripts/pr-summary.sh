@@ -145,7 +145,7 @@ RENDER_DEFS='
     ($r.name | clean) as $name
     | ($r.findings // []) as $f
     | ( [ $f[] | select(.severity == "critical" or .severity == "high") ]
-        | group_by(.package // .rule)
+        | group_by([(.package // .rule), .version, .fix])
         | map(. as $g | $g[0] as $x
             | ([$g[].severity | rank] | max) as $top
             | {severity: ({"4":"critical","3":"high"}[$top | tostring]),
@@ -208,7 +208,7 @@ RENDER_DEFS='
 RENDER_MAIN='
   . as $results
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
-  | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
+  | ($results | map([((.findings // []) | length), ((.counts // {}) | [.[]] | add // 0)] | max) | add // 0) as $found
   | ([$results[] | actions(.)[]] | sort_by(-(.severity | rank))) as $acts
   | (["critical", "high", "medium", "low"] | map(. as $s | [$results[] | sevcount(.; $s)] | add // 0)) as $tot
   | [
@@ -218,7 +218,9 @@ RENDER_MAIN='
       (if ($results | length) == 0 then "No scan results yet."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
        elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
-       else "✅ **All scans passed** with no findings." end),
+       elif ($results | any(.status == "skipped")) then "⏭️ **Some scans did not run**; review the results below."
+       elif ($results | all(.status == "pass")) then "✅ **All scans passed** with no findings."
+       else "⚠️ **Not all scans passed**; review the results below." end),
       "",
       "| Scanner | Result | 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low |",
       "| --- | --- | --- | --- | --- | --- |",
@@ -261,12 +263,14 @@ render() {
 
   new_files=("$results_dir"/*.json)
   if [[ ${#new_files[@]} -gt 0 ]]; then
-    merged="$(jq -s -c --arg source "$source" '
-      .[0] as $prev | (.[1:] | map(. + {source: $source})) as $new
-      | ($prev | map(select(.source != $source))) + $new
+    merged="$(jq -s --arg source "$source" --arg head "${HEAD_SHA:-}" '
+      .[0] as $prev | (.[1:] | map(. + {source: $source, headSha: $head})) as $new
+      | ($prev | map(select(.source != $source and ($head == "" or .headSha == $head)))) + $new
+      | map(.counts //= (. as $r | ["critical", "high", "medium", "low"]
+          | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
       | sort_by(.source)' <(echo "$prev") "${new_files[@]}")"
   else
-    merged="$(jq -c --arg source "$source" 'map(select(.source != $source)) | sort_by(.source)' <<< "$prev")"
+    merged="$(jq -c --arg source "$source" --arg head "${HEAD_SHA:-}" 'map(select(.source != $source and ($head == "" or .headSha == $head))) | sort_by(.source)' <<< "$prev")"
   fi
 
   # Retry with less detail until the body plus the hidden state fits; counts and report links are always kept.
