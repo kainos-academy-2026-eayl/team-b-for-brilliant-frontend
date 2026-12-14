@@ -141,7 +141,7 @@ jobs:
           upload: ${{ github.event.pull_request.head.repo.fork == true && 'never' || 'always' }}
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v6
         with:
           name: sarif-codeql
