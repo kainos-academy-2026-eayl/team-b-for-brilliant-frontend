@@ -233,14 +233,14 @@ render() {
 
   new_files=("$results_dir"/*.json)
   if [[ ${#new_files[@]} -gt 0 ]]; then
-    merged="$(jq -s --arg source "$source" '
-      .[0] as $prev | (.[1:] | map(. + {source: $source})) as $new
-      | ($prev | map(select(.source != $source))) + $new
+    merged="$(jq -s --arg source "$source" --arg head "${HEAD_SHA:-}" '
+      .[0] as $prev | (.[1:] | map(. + {source: $source, headSha: $head})) as $new
+      | ($prev | map(select(.source != $source and ($head == "" or .headSha == $head)))) + $new
       | map(.counts //= (. as $r | ["critical", "high", "medium", "low"]
           | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
       | sort_by(.source)' <(echo "$prev") "${new_files[@]}")"
   else
-    merged="$(jq -c --arg source "$source" 'map(select(.source != $source)) | sort_by(.source)' <<< "$prev")"
+    merged="$(jq -c --arg source "$source" --arg head "${HEAD_SHA:-}" 'map(select(.source != $source and ($head == "" or .headSha == $head))) | sort_by(.source)' <<< "$prev")"
   fi
 
   {
