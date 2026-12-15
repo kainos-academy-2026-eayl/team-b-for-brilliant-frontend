@@ -8,7 +8,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 
 const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
 
-const registerLimiter = rateLimit({
+const createRegisterLimiter = () => rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 10,
   keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
@@ -31,6 +31,7 @@ const UNAVAILABLE_ERROR =
 
 export function createAccountRouter(authService: AuthService, registerService: RegisterService): Router {
   const router = Router();
+  const registerLimiter = createRegisterLimiter();
 
   router.get('/register', (req: Request, res: Response) => {
     if (req.auth) {

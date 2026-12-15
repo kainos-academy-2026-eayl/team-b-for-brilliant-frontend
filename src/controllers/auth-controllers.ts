@@ -8,7 +8,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 
 const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true'
 
-const loginIpLimiter = rateLimit({
+const createLoginIpLimiter = () => rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
   keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
@@ -18,14 +18,14 @@ const loginIpLimiter = rateLimit({
   legacyHeaders: false,
   handler: (req, res) => {
     res.status(429).render('login', {
-      error: 'Too many login attempts. Please try again later.',
+      error: LOCKED_ERROR,
       email: String(req.body?.email ?? '').trim(),
       returnTo: safeRedirect(req.body?.returnTo),
     })
   },
 });
 
-const loginEmailLimiter = rateLimit({
+const createLoginEmailLimiter = () => rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
   keyGenerator: (req) => String(req.body?.email ?? '').trim().toLowerCase() || ipKeyGenerator(req.ip ?? ''),
@@ -35,14 +35,14 @@ const loginEmailLimiter = rateLimit({
   legacyHeaders: false,
   handler: (req, res) => {
     res.status(429).render('login', {
-      error: 'Too many login attempts. Please try again later.',
+      error: LOCKED_ERROR,
       email: String(req.body?.email ?? '').trim(),
       returnTo: safeRedirect(req.body?.returnTo),
     });
   },
 });
 
-const genericLimiter = rateLimit({
+const createGenericLimiter = () => rateLimit({
   windowMs: 5 * 60 * 1000,
   limit: 60,
   keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
@@ -64,6 +64,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function createAuthRouter(authService: AuthService): Router {
   const router = Router();
+  const loginIpLimiter = createLoginIpLimiter();
+  const loginEmailLimiter = createLoginEmailLimiter();
+  const genericLimiter = createGenericLimiter();
 
   router.get('/login', (req: Request, res: Response) => {
     if (req.auth) {

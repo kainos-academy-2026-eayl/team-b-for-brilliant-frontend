@@ -20,7 +20,7 @@ const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
 const customerKey = (req: Request) =>
     req.auth?.customerId ?? ipKeyGenerator(req.ip ?? '');
 
-const placeOrderLimiter = rateLimit({
+const createPlaceOrderLimiter = () => rateLimit({
     skip: rateLimitDisabled,
     windowMs: 15 * 60 * 1000,
     limit: 30,                    // attempts per window
@@ -32,7 +32,7 @@ const placeOrderLimiter = rateLimit({
     },
 });
 
-const applyDiscountLimiter = rateLimit({
+const createApplyDiscountLimiter = () => rateLimit({
     skip: rateLimitDisabled,
     windowMs: 15 * 60 * 1000,
     limit: 50,
@@ -41,7 +41,7 @@ const applyDiscountLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-const pageLoadLimiter = rateLimit({
+const createPageLoadLimiter = () => rateLimit({
     skip: rateLimitDisabled,
     windowMs: 5 * 60 * 1000,
     limit: 100,
@@ -281,6 +281,9 @@ export function createCheckoutRouter(
     checkout: CheckoutService,
 ): Router {
     const router = Router();
+    const placeOrderLimiter = createPlaceOrderLimiter();
+    const applyDiscountLimiter = createApplyDiscountLimiter();
+    const pageLoadLimiter = createPageLoadLimiter();
 
     // The backend rejected our token (expired, revoked or invalid), so the customer must sign in again
     function signInAgain(req: Request, res: Response) {

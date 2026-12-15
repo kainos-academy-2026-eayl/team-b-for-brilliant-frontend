@@ -8,19 +8,24 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
  
 const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
 
-const passwordCheckLimiter = rateLimit({
+const createPasswordCheckLimiter = () => rateLimit({
   skip: rateLimitDisabled,
   windowMs: 15 * 60 * 1000,
   limit: 5,
+  skipSuccessfulRequests: true,
   keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  handler: (_req, res) => {
-    res.status(429).json({ error: PASSWORD_LOCKED });
+  handler: (req, res) => {
+    if (req.path === '/delete/verify') {
+      res.status(429).json({ error: PASSWORD_LOCKED });
+      return;
+    }
+    res.status(429).render('error', { message: PASSWORD_LOCKED });
   },
-})
+});
 
-const generalLimiter = rateLimit({
+const createGeneralLimiter = () => rateLimit({
   windowMs: 5 * 60 * 1000,
   limit: 300,
   keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
@@ -29,14 +34,14 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
 })
 
-const profileUpdateLimiter = rateLimit({
+const createProfileUpdateLimiter = () => rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
   keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
   skip: rateLimitDisabled,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  handler: async (req, res) => {
+  handler: async (_req, res) => {
     // render the account page with a 429 message, or fall back to a plain error
     res.status(429).render('error', {
       message: 'Too many profile updates. Please wait a few minutes and try again.',
@@ -111,6 +116,9 @@ export function createProfileRouter(
   authService: AuthService,
 ): Router {
   const router = Router()
+  const passwordCheckLimiter = createPasswordCheckLimiter()
+  const generalLimiter = createGeneralLimiter()
+  const profileUpdateLimiter = createProfileUpdateLimiter()
 
   function handleFailure(error: unknown, req: Request, res: Response) {
     if (error instanceof ProfileError && error.status === 401) {
