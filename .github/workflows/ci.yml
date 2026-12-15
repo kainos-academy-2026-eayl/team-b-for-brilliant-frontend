@@ -532,7 +532,7 @@ jobs:
                "failSeverity": "high",
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
               {"id": "codeql", "name": "CodeQL", "job": "codeql"},
-              {"id": "dependency-review", "name": "OSV dependency scan", "job": "dependency-review"}
+              {"id": "dependency-review", "name": "OSV dependency scan", "job": "dependency-review"},
               {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
