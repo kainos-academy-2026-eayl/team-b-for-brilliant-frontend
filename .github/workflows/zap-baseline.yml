@@ -90,7 +90,9 @@ jobs:
                findings: [.site[].alerts[]
                  | {severity: ({"3": "high", "2": "medium", "1": "low"}[.riskcode | tostring] // "info"),
                     rule: .name,
-                    title: "\(.name) (\(.count) instance\(if (.count | tonumber) == 1 then "" else "s" end))"}]}
+                    title: "\(.name) (\(.count) instance\(if (.count | tonumber) == 1 then "" else "s" end))",
+                    location: (.instances[0].uri // null),
+                    guide: ((.solution // "") | gsub("<[^>]*>"; " ") | gsub("\\s+"; " ") | ltrimstr(" ") | if . == "" then null else . end)}]}
               | . + {status: (if (.findings | length) > 0 then "warn" else "pass" end)}' "$report" > zap-result/zap.json
           else
             jq -n --arg url "$RUN_URL" \
