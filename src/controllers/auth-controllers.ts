@@ -1,7 +1,7 @@
 import { type Request, type Response, Router } from 'express'
 import type { AuthService } from '../services/authService'
 import { safeRedirect } from '../utils/safeRedirect'
-import { signIn, signOut } from '../middleware/authentication'
+import { clearAuthentication, signIn, signOut } from '../middleware/authentication'
 import { saveBrowserState, tokenHash } from '../middleware/browserState'
 
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
@@ -42,17 +42,19 @@ const createLoginEmailLimiter = () => rateLimit({
   },
 });
 
-const createGenericLimiter = () => rateLimit({
+const createLogoutLimiter = () => rateLimit({
   windowMs: 5 * 60 * 1000,
   limit: 60,
   keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
   skip: rateLimitDisabled,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  handler: (_req, res) => {
+  handler: (req, res) => {
+    // Throttling skips backend token revocation only; local sign-out must still happen.
+    clearAuthentication(req, res)
     res.status(429).render('error', {
-      message: 'Too many requests. Please wait a few minutes and try again.',
-    });
+      message: 'You have been signed out in this browser. Too many sign-out requests were made, so your session token was not revoked on the server. Please try again later.',
+    })
   },
 });
 
@@ -66,7 +68,7 @@ export function createAuthRouter(authService: AuthService): Router {
   const router = Router();
   const loginIpLimiter = createLoginIpLimiter();
   const loginEmailLimiter = createLoginEmailLimiter();
-  const genericLimiter = createGenericLimiter();
+  const logoutLimiter = createLogoutLimiter();
 
   router.get('/login', (req: Request, res: Response) => {
     if (req.auth) {
@@ -135,7 +137,7 @@ export function createAuthRouter(authService: AuthService): Router {
     },
   );
 
-  router.post('/logout', genericLimiter, async (req: Request, res: Response) => {
+  router.post('/logout', logoutLimiter, async (req: Request, res: Response) => {
     try {
       await signOut(req, res)
       res.redirect('/login')

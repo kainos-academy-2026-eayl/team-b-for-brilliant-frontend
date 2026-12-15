@@ -1,6 +1,6 @@
 import { type Request, type Response, Router } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
-import { signOut } from '../middleware/authentication';
+import { clearAuthentication, signOut } from '../middleware/authentication';
 
 export const adminAccountRouter = Router();
 
@@ -11,9 +11,11 @@ const logoutLimiter = rateLimit({
     skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    handler: (_req, res) => {
+    handler: (req, res) => {
+        // Throttling skips backend token revocation only; local sign-out must still happen.
+        clearAuthentication(req, res);
         res.status(429).render('error', {
-            message: 'Too many requests. Please wait a few minutes and try again.',
+            message: 'You have been signed out in this browser. Too many sign-out requests were made, so your session token was not revoked on the server. Please try again later.',
         });
     },
 });

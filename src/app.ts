@@ -129,6 +129,19 @@ export function createApp(options: AppOptions = {}): Express {
   );
   app.use('/assets', express.static(path.resolve('src/public')));
 
+  // Before body parsing, browser state and CSRF so rejected requests still count.
+  // Health checks and logouts are exempt; logout has its own throttle that still clears local auth.
+  app.use(rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: (req) => process.env.RATE_LIMIT_DISABLED === 'true'
+      || req.path === '/health'
+      || (req.method === 'POST'
+        && (req.path === '/logout' || req.path === '/admin/account/logout')),
+  }));
+
   app.use(
     '/products/:productID/edit',
     express.urlencoded({ extended: false, limit: '128kb' }),
@@ -137,13 +150,6 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(createBrowserState());
   app.use(csrfProtection);
-  app.use(rateLimit({
-    windowMs: 60_000,
-    limit: 300,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
-  }));
   app.use(createAuthentication(options.tokenClient ?? createTokenClient(getApiBaseUrl())));
   app.use((req, res, next) => {
     res.locals.isSignedIn = Boolean(req.auth);
