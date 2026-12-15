@@ -4,6 +4,45 @@ import type { ProfileInput } from '../models/profile'
 import { ProfileError, type ProfileService } from '../services/profileService'
 import { clearAuthentication } from '../middleware/authentication'
 import type { AuthService } from '../services/authService'
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
+ 
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
+const passwordCheckLimiter = rateLimit({
+  skip: rateLimitDisabled,
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ error: PASSWORD_LOCKED });
+  },
+})
+
+const generalLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 300,
+  keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
+  skip: rateLimitDisabled,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+})
+
+const profileUpdateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
+  skip: rateLimitDisabled,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: async (req, res) => {
+    // render the account page with a 429 message, or fall back to a plain error
+    res.status(429).render('error', {
+      message: 'Too many profile updates. Please wait a few minutes and try again.',
+    });
+  },
+})
 
 type FieldErrors = Partial<Record<keyof ProfileInput, string>>
 
@@ -129,7 +168,7 @@ export function createProfileRouter(
     })
   }
 
-  router.get('/', async (req, res) => {
+  router.get('/', generalLimiter, async (req, res) => {
     const token = req.auth?.accessToken
     if (!token) {
       signInAgain(req, res)
@@ -143,7 +182,7 @@ export function createProfileRouter(
     }
   })
 
-  router.post('/', async (req, res) => {
+  router.post('/', profileUpdateLimiter, async (req, res) => {
     const token = req.auth?.accessToken
     if (!token) {
       signInAgain(req, res)
@@ -197,7 +236,7 @@ export function createProfileRouter(
     return { ok: false, status: 401, message: PASSWORD_INCORRECT }
   }
 
-  router.post('/delete/verify', async (req, res) => {
+  router.post('/delete/verify', passwordCheckLimiter, async (req, res) => {
     const token = req.auth?.accessToken
     res.set('Cache-Control', 'no-store')
     if (!token) {
@@ -219,7 +258,7 @@ export function createProfileRouter(
     }
   })
 
-  router.post('/delete', async (req, res) => {
+  router.post('/delete', passwordCheckLimiter, async (req, res) => {
     const token = req.auth?.accessToken
     if (!token) {
       signInAgain(req, res)

@@ -4,6 +4,25 @@ import type { AuthService } from '../services/authService';
 import type { RegisterService } from '../services/registerService';
 import { signIn } from '../middleware/authentication';
 import { saveBrowserState, tokenHash } from '../middleware/browserState';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
+const registerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+  skip: rateLimitDisabled,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res) => {
+    res.status(429).render('register', {
+      error: 'Too many registration attempts. Please try again later.',
+      email: String(req.body?.email ?? '').trim(),
+      returnTo: safeRedirect(req.body?.returnTo),
+    });
+  },
+});
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENERIC_ERROR = 'Email or password is incorrect. Please try again.';
@@ -26,6 +45,7 @@ export function createAccountRouter(authService: AuthService, registerService: R
 
   router.post(
     '/register',
+    registerLimiter,
     async (req: Request, res: Response) => {
       const body = req.body ?? {};
       const email = String(body.email ?? '').trim();
