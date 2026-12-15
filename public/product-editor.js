@@ -15,10 +15,17 @@
   const imageStatus = editor.querySelector('#product-image-status')
   const mainImage = preview.querySelector('#product-main-image')
   const thumbnails = preview.querySelector('.product-detail__thumbnails')
+  // Image URLs are read back from the DOM, so only allow blob: and same-origin URLs.
+  const SAFE_IMAGE_SRC = /^(?:\/(?![/\\])[\w\-./%~]*(?:\?[\w\-.%=&~]*)?|blob:https?:\/\/[\w.\-:]+\/[\w-]+)$/
+
+  function safeImageSrc(value) {
+    return typeof value === 'string' && SAFE_IMAGE_SRC.test(value) ? value : ''
+  }
+
   const images = [...imageList.querySelectorAll('[data-image-id]')]
     .map((item) => ({
       imageID: item.dataset.imageId,
-      src: item.querySelector('img').getAttribute('src'),
+      src: safeImageSrc(item.querySelector('img').getAttribute('src')),
       name: item.dataset.imageName,
     }))
   let saving = false
@@ -34,7 +41,7 @@
     images.forEach((image, index) => {
       const item = document.createElement('li')
       const thumbnail = document.createElement('img')
-      thumbnail.src = image.src
+      thumbnail.src = safeImageSrc(image.src)
       thumbnail.alt = image.name
       thumbnail.width = 80
       thumbnail.height = 80
@@ -78,7 +85,7 @@
       mainImage.removeAttribute('src')
       return
     }
-    mainImage.src = images[0].src
+    mainImage.src = safeImageSrc(images[0].src)
     mainImage.alt = count > 1 ? `${name} - image 1 of ${count}` : name
     if (count <= 1) return
     images.forEach(({ src: url }, index) => {
@@ -91,7 +98,7 @@
       button.dataset.imageSrc = url
       button.dataset.imageAlt = `${name} - image ${index + 1} of ${count}`
       const image = document.createElement('img')
-      image.src = url
+      image.src = safeImageSrc(url)
       image.alt = ''
       button.append(image)
       thumbnails.append(button)
@@ -281,7 +288,7 @@
   preview.addEventListener('click', (event) => {
     const button = event.target.closest('.product-detail__thumbnail')
     if (!button) return
-    mainImage.src = button.dataset.imageSrc
+    mainImage.src = safeImageSrc(button.dataset.imageSrc)
     mainImage.alt = button.dataset.imageAlt
     for (const thumbnail of thumbnails.children) {
       thumbnail.setAttribute('aria-pressed', String(thumbnail === button))
