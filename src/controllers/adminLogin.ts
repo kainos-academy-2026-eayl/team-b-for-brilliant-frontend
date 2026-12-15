@@ -3,6 +3,7 @@ import {
     type AdminAuthService,
     COMPANY_DOMAIN,
 } from '../services/adminAuthService';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { safeRedirect } from '../utils/safeRedirect';
 import { signIn } from '../middleware/authentication';
 
@@ -11,10 +12,37 @@ const INVALID_ERROR = 'Invalid email or password.';
 const LOCKED_ERROR = 'Too many attempts. Please try again later.';
 const UNAVAILABLE_ERROR = 'Something went wrong. Please try again.';
 
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
+const createLoginLimiter = (
+    limit: number,
+    keyGenerator: (req: Request) => string,
+) => rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit,
+    keyGenerator,
+    skipSuccessfulRequests: true,
+    skip: rateLimitDisabled,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res) => {
+        res.status(429).render('admin-login', {
+            email: String(req.body?.email ?? '').trim().toLowerCase(),
+            next: safeRedirect(req.body?.next, DEFAULT_DESTINATION),
+            errors: { form: LOCKED_ERROR },
+        });
+    },
+});
+
 export function createAdminLoginRouter(
     adminAuthService: AdminAuthService,
 ): Router {
     const router = Router();
+    const ipLimiter = createLoginLimiter(20, (req) => ipKeyGenerator(req.ip ?? ''));
+    const emailLimiter = createLoginLimiter(
+        5,
+        (req) => String(req.body?.email ?? '').trim().toLowerCase() || ipKeyGenerator(req.ip ?? ''),
+    );
 
     router.get('/', (req: Request, res: Response) => {
         const next = safeRedirect(req.query.next, DEFAULT_DESTINATION);
@@ -25,7 +53,7 @@ export function createAdminLoginRouter(
         res.render('admin-login', { next });
     });
 
-    router.post('/', async (req: Request, res: Response) => {
+    router.post('/', ipLimiter, emailLimiter, async (req: Request, res: Response) => {
         const body = req.body ?? {};
         const email = String(body.email ?? '').trim().toLowerCase();
         const password = String(body.password ?? '');
