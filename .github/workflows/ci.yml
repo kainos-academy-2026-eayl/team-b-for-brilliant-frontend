@@ -105,6 +105,85 @@ jobs:
           target: .
           baseline: ${{ steps.baseline-checkout.outcome == 'success' && 'trivy-baseline' || '' }}
 
+  hadolint:
+    name: Hadolint Dockerfile lint
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    env:
+      HADOLINT_VERSION: 2.16.1
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Hadolint
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          chmod +x "$RUNNER_TEMP/hadolint"
+
+      # Runs before the gate so findings reach the Security tab and the PR summary even when the gate fails.
+      # Hadolint SARIF has no rule severities, so they are added here (error: high, warning: medium, otherwise low)
+      # for the PR summary to rank the findings.
+      - name: Report Dockerfile findings
+        run: |
+          mkdir -p "$RUNNER_TEMP/hadolint-report"
+          git ls-files -z '*Dockerfile*' \
+            | xargs -0 -r "$RUNNER_TEMP/hadolint" --no-fail --format sarif \
+            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level}]
+                | unique_by(.id)
+                | map({id, shortDescription: {text: .id},
+                       properties: {"security-severity": ({"error": "8.0", "warning": "5.0"}[.level] // "2.0")}})))' \
+            > "$RUNNER_TEMP/hadolint-report/hadolint.sarif"
+
+      # Info-level findings are reported but only warnings and errors fail the build.
+      - name: Lint Dockerfiles
+        id: gate
+        continue-on-error: true
+        run: |
+          git ls-files -z '*Dockerfile*' \
+            | xargs -0 -r "$RUNNER_TEMP/hadolint" --failure-threshold warning
+
+      # The PR scan summary reads the report and the gate outcome from this artifact.
+      - name: Record gate outcome for PR summary
+        if: always()
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+        run: |
+          # A skipped gate means an earlier step failed before the gate could run.
+          if [[ "$OUTCOME" == "skipped" ]]; then OUTCOME=failure; fi
+          echo "$OUTCOME" > "$RUNNER_TEMP/hadolint-report/hadolint.gate"
+
+      # Fork pull requests get a read-only token and cannot upload.
+      - name: Upload SARIF to Security tab
+        if: always() && github.event.pull_request.head.repo.fork != true && hashFiles(format('{0}/hadolint-report/hadolint.sarif', runner.temp)) != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/hadolint-report/hadolint.sarif
+          category: hadolint
+
+      - name: Upload report for PR summary
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-hadolint
+          path: |
+            ${{ runner.temp }}/hadolint-report/hadolint.sarif
+            ${{ runner.temp }}/hadolint-report/hadolint.gate
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Report gate failure
+        if: steps.gate.outcome == 'failure'
+        run: |
+          echo "::error::Hadolint found Dockerfile warnings or errors; see the Lint Dockerfiles step log."
+          exit 1
+
   codeql:
     name: CodeQL code scan
     needs: secret-scan
@@ -159,11 +238,12 @@ jobs:
 
   build:
     name: Build
-    needs: [lint-test, e2e, trivy-fs]
+    needs: [lint-test, e2e, trivy-fs, hadolint]
     if: >-
       !cancelled() &&
       needs.lint-test.result == 'success' &&
       needs.trivy-fs.result == 'success' &&
+      needs.hadolint.result == 'success' &&
       (
         needs.e2e.outputs.result == 'pass' ||
         (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
@@ -276,7 +356,7 @@ jobs:
   pr-summary:
     name: PR scan summary
     # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, trivy-fs, docker-compose, codeql]
+    needs: [secret-scan, trivy-fs, docker-compose, hadolint, codeql]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -318,6 +398,9 @@ jobs:
                "failAction": "remove the leaked secret from the flagged commits, rotate it, and rewrite the history (values are redacted in the job log)"},
               {"id": "project", "name": "Trivy project scan", "job": "trivy-fs"},
               {"id": "frontend-image", "name": "Trivy frontend image scan", "job": "docker-compose"},
+              {"id": "hadolint", "name": "Hadolint Dockerfile lint", "job": "hadolint",
+               "failSeverity": "high",
+               "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
               {"id": "codeql", "name": "CodeQL", "job": "codeql"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
