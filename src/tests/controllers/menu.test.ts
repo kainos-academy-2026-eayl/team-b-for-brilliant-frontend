@@ -17,7 +17,9 @@ describe('shared navigation', () => {
     expect(response.text).not.toContain('action="/logout"')
     expect(response.text).toContain('src="/static/menu.js"')
     expect(response.text.match(/id="theme-switch"/g)).toHaveLength(1)
-    expect(response.text).toContain('role="switch" aria-checked="false" aria-labelledby="theme-label"')
+    expect(response.text).toContain(
+      'role="switch" aria-checked="false" aria-labelledby="theme-label"',
+    )
     expect(response.text).toContain('id="theme-label">Dark mode</span>')
     expect(response.text.indexOf('src="/static/theme.js"')).toBeLessThan(
       response.text.indexOf('href="/static/styles.css"'),
@@ -39,5 +41,4 @@ describe('shared navigation', () => {
     expect(response.headers['content-type']).toContain('javascript')
     expect(response.text).toContain('b-brilliant-theme')
   })
-
 })

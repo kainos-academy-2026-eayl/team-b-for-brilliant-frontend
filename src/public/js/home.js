@@ -15,20 +15,32 @@ function createCard(product, index) {
   card.classList.add(`product-tone-${index % 6}`)
   card.querySelector('.product-name').textContent = product.name
   card.querySelector('.product-category').textContent = product.category
-  card.querySelector('.product-price').textContent = new Intl.NumberFormat('en-GB', {
-    style: 'currency', currency: product.currency,
-  }).format(product.price)
+  card.querySelector('.product-price').textContent = new Intl.NumberFormat(
+    'en-GB',
+    {
+      style: 'currency',
+      currency: product.currency,
+    },
+  ).format(product.price)
   const image = card.querySelector('img')
-  image.alt = product.imageUrl ? product.name : `Image unavailable for ${product.name}`
-  image.addEventListener('error', () => {
-    image.alt = `Image unavailable for ${product.name}`
-    image.src = placeholder
-  }, { once: true })
+  image.alt = product.imageUrl
+    ? product.name
+    : `Image unavailable for ${product.name}`
+  image.addEventListener(
+    'error',
+    () => {
+      image.alt = `Image unavailable for ${product.name}`
+      image.src = placeholder
+    },
+    { once: true },
+  )
   image.src = product.imageUrl || placeholder
   const stock = card.querySelector('.stock-label')
   stock.hidden = !product.stockStatus
   stock.textContent = product.stockStatus || ''
-  stock.classList.add(product.stockStatus === 'Out of stock' ? 'unavailable' : 'available')
+  stock.classList.add(
+    product.stockStatus === 'Out of stock' ? 'unavailable' : 'available',
+  )
   return card
 }
 
@@ -41,7 +53,8 @@ async function loadProducts() {
   error.hidden = true
   retry.disabled = true
   try {
-    const scenario = new URLSearchParams(location.search).get('catalogue') || 'default'
+    const scenario =
+      new URLSearchParams(location.search).get('catalogue') || 'default'
     const products = await getProducts({ scenario })
     const cards = products.map(createCard)
     grid.replaceChildren(...cards)

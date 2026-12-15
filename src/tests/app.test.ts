@@ -16,7 +16,9 @@ describe('security headers', () => {
       request(app).get('/static/theme.js'),
     ])
 
-    expect(responses.map((response) => response.status)).toEqual([200, 403, 200])
+    expect(responses.map((response) => response.status)).toEqual([
+      200, 403, 200,
+    ])
     for (const response of responses) {
       expect(response.headers['x-frame-options']).toBe('DENY')
       expect(response.headers['x-powered-by']).toBeUndefined()
@@ -46,9 +48,13 @@ describe('Content Security Policy', () => {
     expect(policy).not.toContain("'unsafe-inline'")
     expect(nextLogin.headers['content-security-policy']).not.toBe(policy)
     expect(error.status).toBe(403)
-    expect(error.headers['content-security-policy']).toContain("default-src 'self'")
+    expect(error.headers['content-security-policy']).toContain(
+      "default-src 'self'",
+    )
     expect(asset.status).toBe(200)
-    expect(asset.headers['content-security-policy']).toContain("default-src 'self'")
+    expect(asset.headers['content-security-policy']).toContain(
+      "default-src 'self'",
+    )
   })
 
   it('permits connections to the configured backend origin', async () => {

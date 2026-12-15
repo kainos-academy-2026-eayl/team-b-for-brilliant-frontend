@@ -1,12 +1,12 @@
-import type { AccountClient } from '../clients/accountClient';
+import type { AccountClient } from '../clients/accountClient'
 
 export type RegisterResult =
   | { status: 'success' }
   | { status: 'existing' }
-  | { status: 'error' };
+  | { status: 'error' }
 
 export interface RegisterService {
-  register(email: string, password: string): Promise<RegisterResult>;
+  register(email: string, password: string): Promise<RegisterResult>
 }
 
 export function createRegisterService(
@@ -15,18 +15,18 @@ export function createRegisterService(
   return {
     async register(email, password) {
       try {
-        const result = await accountClient.register(email, password);
+        const result = await accountClient.register(email, password)
         if (result.status === 'registered') {
-          return { status: 'success' };
+          return { status: 'success' }
         } else if (result.status === 'existing') {
-          return { status: 'existing' };
+          return { status: 'existing' }
         } else {
-          return { status: 'error' };
+          return { status: 'error' }
         }
       } catch (error) {
-        console.error('Account service call failed', (error as Error).message);
-        return { status: 'error' };
+        console.error('Account service call failed', (error as Error).message)
+        return { status: 'error' }
       }
-    } 
-  };
+    },
+  }
 }

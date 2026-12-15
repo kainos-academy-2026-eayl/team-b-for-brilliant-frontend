@@ -8,65 +8,71 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 
 const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true'
 
-const createLoginIpLimiter = () => rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
-  skipSuccessfulRequests: true,
-  skip: rateLimitDisabled,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  handler: (req, res) => {
-    res.status(429).render('login', {
-      error: LOCKED_ERROR,
-      email: String(req.body?.email ?? '').trim(),
-      returnTo: safeRedirect(req.body?.returnTo),
-    })
-  },
-});
+const createLoginIpLimiter = () =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+    skipSuccessfulRequests: true,
+    skip: rateLimitDisabled,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res) => {
+      res.status(429).render('login', {
+        error: LOCKED_ERROR,
+        email: String(req.body?.email ?? '').trim(),
+        returnTo: safeRedirect(req.body?.returnTo),
+      })
+    },
+  })
 
-const createLoginEmailLimiter = () => rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  keyGenerator: (req) => String(req.body?.email ?? '').trim().toLowerCase() || ipKeyGenerator(req.ip ?? ''),
-  skipSuccessfulRequests: true,
-  skip: rateLimitDisabled,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  handler: (req, res) => {
-    res.status(429).render('login', {
-      error: LOCKED_ERROR,
-      email: String(req.body?.email ?? '').trim(),
-      returnTo: safeRedirect(req.body?.returnTo),
-    });
-  },
-});
+const createLoginEmailLimiter = () =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    keyGenerator: (req) =>
+      String(req.body?.email ?? '')
+        .trim()
+        .toLowerCase() || ipKeyGenerator(req.ip ?? ''),
+    skipSuccessfulRequests: true,
+    skip: rateLimitDisabled,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res) => {
+      res.status(429).render('login', {
+        error: LOCKED_ERROR,
+        email: String(req.body?.email ?? '').trim(),
+        returnTo: safeRedirect(req.body?.returnTo),
+      })
+    },
+  })
 
-const createGenericLimiter = () => rateLimit({
-  windowMs: 5 * 60 * 1000,
-  limit: 60,
-  keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
-  skip: rateLimitDisabled,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  handler: (_req, res) => {
-    res.status(429).render('error', {
-      message: 'Too many requests. Please wait a few minutes and try again.',
-    });
-  },
-});
+const createGenericLimiter = () =>
+  rateLimit({
+    windowMs: 5 * 60 * 1000,
+    limit: 60,
+    keyGenerator: (req) => req.auth?.customerId ?? ipKeyGenerator(req.ip ?? ''),
+    skip: rateLimitDisabled,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.status(429).render('error', {
+        message: 'Too many requests. Please wait a few minutes and try again.',
+      })
+    },
+  })
 
-const GENERIC_ERROR = 'Email or password is incorrect. Please try again.';
-const LOCKED_ERROR = 'Too many failed attempts. Please try again later.';
+const GENERIC_ERROR = 'Email or password is incorrect. Please try again.'
+const LOCKED_ERROR = 'Too many failed attempts. Please try again later.'
 const UNAVAILABLE_ERROR =
-  'We could not sign you in right now. Please try again later.';
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  'We could not sign you in right now. Please try again later.'
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function createAuthRouter(authService: AuthService): Router {
-  const router = Router();
-  const loginIpLimiter = createLoginIpLimiter();
-  const loginEmailLimiter = createLoginEmailLimiter();
-  const genericLimiter = createGenericLimiter();
+  const router = Router()
+  const loginIpLimiter = createLoginIpLimiter()
+  const loginEmailLimiter = createLoginEmailLimiter()
+  const genericLimiter = createGenericLimiter()
 
   router.get('/login', (req: Request, res: Response) => {
     if (req.auth) {
@@ -78,7 +84,7 @@ export function createAuthRouter(authService: AuthService): Router {
         ? 'Your session has expired. Please sign in again.'
         : req.query.returnTo
           ? 'Please sign in to continue.'
-          : undefined;
+          : undefined
     res.render('login', { returnTo: safeRedirect(req.query.returnTo), notice })
   })
 
@@ -99,25 +105,25 @@ export function createAuthRouter(authService: AuthService): Router {
       ) =>
         res
           .status(status)
-          .render('login', { error, email, returnTo, showRegisterLink });
+          .render('login', { error, email, returnTo, showRegisterLink })
 
       if (!EMAIL_PATTERN.test(email) || password.length === 0) {
-        renderError(401, GENERIC_ERROR);
-        return;
+        renderError(401, GENERIC_ERROR)
+        return
       }
 
       const result = await authService.login(
         email,
         password,
         req.ip ?? 'unknown',
-      );
+      )
 
-      if (result.status === 'locked') return renderError(429, LOCKED_ERROR);
-      if (result.status === 'error') return renderError(503, UNAVAILABLE_ERROR);
+      if (result.status === 'locked') return renderError(429, LOCKED_ERROR)
+      if (result.status === 'error') return renderError(503, UNAVAILABLE_ERROR)
       if (result.status === 'not_found') {
-        return renderError(401, GENERIC_ERROR);
+        return renderError(401, GENERIC_ERROR)
       }
-      if (result.status === 'invalid') return renderError(401, GENERIC_ERROR);
+      if (result.status === 'invalid') return renderError(401, GENERIC_ERROR)
 
       const resumeRegistration =
         req.browserState.pendingRegistrationEmail === email.toLowerCase()
@@ -133,19 +139,24 @@ export function createAuthRouter(authService: AuthService): Router {
         return renderError(503, UNAVAILABLE_ERROR)
       }
     },
-  );
+  )
 
-  router.post('/logout', genericLimiter, async (req: Request, res: Response) => {
-    try {
-      await signOut(req, res)
-      res.redirect('/login')
-    } catch (error) {
-      console.error('JWT sign-out failed', error)
-      res.status(503).render('error', {
-        message: 'You have been signed out in this browser, but we could not revoke your token. Please try again later.',
-      })
-    }
-  })
+  router.post(
+    '/logout',
+    genericLimiter,
+    async (req: Request, res: Response) => {
+      try {
+        await signOut(req, res)
+        res.redirect('/login')
+      } catch (error) {
+        console.error('JWT sign-out failed', error)
+        res.status(503).render('error', {
+          message:
+            'You have been signed out in this browser, but we could not revoke your token. Please try again later.',
+        })
+      }
+    },
+  )
 
-  return router;
+  return router
 }

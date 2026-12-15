@@ -29,8 +29,7 @@ export function createLoginThrottle(
       const expiredLock =
         entry.lockedUntil !== 0 && entry.lockedUntil <= currentTime
       const expiredFailures =
-        entry.lockedUntil === 0 &&
-        entry.lastFailureAt + LOCK_MS <= currentTime
+        entry.lockedUntil === 0 && entry.lastFailureAt + LOCK_MS <= currentTime
       if (expiredLock || expiredFailures) entries.delete(key)
     }
   }

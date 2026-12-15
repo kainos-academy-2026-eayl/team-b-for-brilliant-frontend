@@ -1,35 +1,35 @@
-import type { Product, ProductWithPrice } from '../models/product';
+import type { Product, ProductWithPrice } from '../models/product'
 import {
   ProductResponseSchema,
   ProductsResponseSchema,
-} from '../schemas/product';
-import { mapWithConcurrency } from '../utils/concurrency';
-import { toProxiedImageUrl } from './images';
-import { getCurrentPrice } from './productPrices';
+} from '../schemas/product'
+import { mapWithConcurrency } from '../utils/concurrency'
+import { toProxiedImageUrl } from './images'
+import { getCurrentPrice } from './productPrices'
 
-export const DEFAULT_API_BASE_URL = 'http://localhost:3001';
-export const DEFAULT_PRICE_FETCH_CONCURRENCY = 5;
+export const DEFAULT_API_BASE_URL = 'http://localhost:3001'
+export const DEFAULT_PRICE_FETCH_CONCURRENCY = 5
 
 export interface ProductFilters {
-  q?: string;
-  category?: string;
+  q?: string
+  category?: string
 }
 
 export function getApiBaseUrl(): string {
-  return process.env.API_BASE_URL || DEFAULT_API_BASE_URL;
+  return process.env.API_BASE_URL || DEFAULT_API_BASE_URL
 }
 
 export function getPriceFetchConcurrency(): number {
-  const raw = process.env.PRICE_FETCH_CONCURRENCY;
+  const raw = process.env.PRICE_FETCH_CONCURRENCY
   if (!raw) {
-    return DEFAULT_PRICE_FETCH_CONCURRENCY;
+    return DEFAULT_PRICE_FETCH_CONCURRENCY
   }
 
-  const value = Number(raw);
+  const value = Number(raw)
   if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`Invalid PRICE_FETCH_CONCURRENCY: ${raw}`);
+    throw new Error(`Invalid PRICE_FETCH_CONCURRENCY: ${raw}`)
   }
-  return value;
+  return value
 }
 
 function withProxiedImages(product: Product, baseUrl: string): Product {
@@ -37,11 +37,11 @@ function withProxiedImages(product: Product, baseUrl: string): Product {
     ...product,
     productImages: product.productImages
       .flatMap((image) => {
-        const imageUrl = toProxiedImageUrl(image.imageUrl, baseUrl);
-        return imageUrl === null ? [] : [{ ...image, imageUrl }];
+        const imageUrl = toProxiedImageUrl(image.imageUrl, baseUrl)
+        return imageUrl === null ? [] : [{ ...image, imageUrl }]
       })
       .sort((productA, productB) => productA.imageOrder - productB.imageOrder),
-  };
+  }
 }
 
 async function withCurrentPrice(
@@ -54,11 +54,11 @@ async function withCurrentPrice(
       product.productID,
       baseUrl,
       fetchFn,
-    );
-    return { ...product, currentPrice };
+    )
+    return { ...product, currentPrice }
   } catch (error) {
-    console.error(error);
-    return { ...product, currentPrice: null };
+    console.error(error)
+    return { ...product, currentPrice: null }
   }
 }
 
@@ -69,35 +69,43 @@ export async function getProductWithPrice(
   adminToken?: string,
 ): Promise<ProductWithPrice | null> {
   const response = await fetchFn(
-    new URL(`${adminToken ? '/admin/products' : '/products'}/${encodeURIComponent(productID)}`, baseUrl),
+    new URL(
+      `${adminToken ? '/admin/products' : '/products'}/${encodeURIComponent(productID)}`,
+      baseUrl,
+    ),
     {
-      headers: { Accept: 'application/json', ...(adminToken && { Authorization: `Bearer ${adminToken}` }) },
+      headers: {
+        Accept: 'application/json',
+        ...(adminToken && { Authorization: `Bearer ${adminToken}` }),
+      },
       signal: AbortSignal.timeout(5000),
       cache: 'no-store',
     },
-  );
+  )
 
   if (response.status === 404) {
-    return null;
+    return null
   }
   if (!response.ok) {
-    throw new Error(`Failed to fetch product: HTTP ${response.status}`);
+    throw new Error(`Failed to fetch product: HTTP ${response.status}`)
   }
 
-  const result = ProductResponseSchema.safeParse(await response.json());
+  const result = ProductResponseSchema.safeParse(await response.json())
   if (!result.success) {
-    throw new Error('Product response from backend did not match schema');
+    throw new Error('Product response from backend did not match schema')
   }
-  if (result.data.product.deletedAt !== null ||
-    (!adminToken && (!result.data.product.visible || result.data.product.draft))) {
-    return null;
+  if (
+    result.data.product.deletedAt !== null ||
+    (!adminToken && (!result.data.product.visible || result.data.product.draft))
+  ) {
+    return null
   }
 
   return withCurrentPrice(
     withProxiedImages(result.data.product, baseUrl),
     baseUrl,
     fetchFn,
-  );
+  )
 }
 
 export async function getProducts(
@@ -107,31 +115,37 @@ export async function getProducts(
   adminToken?: string,
 ): Promise<Product[]> {
   // The backend owns matching; URLSearchParams safely encodes user-entered text.
-  const url = new URL(adminToken ? '/admin/products' : '/products', baseUrl);
-  if (filters.q) url.searchParams.set('q', filters.q);
-  if (filters.category) url.searchParams.set('category', filters.category);
+  const url = new URL(adminToken ? '/admin/products' : '/products', baseUrl)
+  if (filters.q) url.searchParams.set('q', filters.q)
+  if (filters.category) url.searchParams.set('category', filters.category)
   const response = await fetchFn(url, {
-    headers: { Accept: 'application/json', ...(adminToken && { Authorization: `Bearer ${adminToken}` }) },
+    headers: {
+      Accept: 'application/json',
+      ...(adminToken && { Authorization: `Bearer ${adminToken}` }),
+    },
     signal: AbortSignal.timeout(5000),
     cache: 'no-store',
-  });
+  })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch products: HTTP ${response.status}`);
+    throw new Error(`Failed to fetch products: HTTP ${response.status}`)
   }
 
   // Validate the raw JSON so the rest of the code can rely on the ProductsResponse model.
-  const result = ProductsResponseSchema.safeParse(await response.json());
+  const result = ProductsResponseSchema.safeParse(await response.json())
 
   if (!result.success) {
-    throw new Error('Products response from backend did not match schema');
+    throw new Error('Products response from backend did not match schema')
   }
 
   // Image URLs are rewritten to frontend paths so the browser never contacts the backend directly.
   return result.data.products
-    .filter((product) => product.deletedAt === null &&
-      (Boolean(adminToken) || (product.visible && !product.draft)))
-    .map((product) => withProxiedImages(product, baseUrl));
+    .filter(
+      (product) =>
+        product.deletedAt === null &&
+        (Boolean(adminToken) || (product.visible && !product.draft)),
+    )
+    .map((product) => withProxiedImages(product, baseUrl))
 }
 
 export async function getProductsWithPrices(
@@ -142,11 +156,11 @@ export async function getProductsWithPrices(
   adminToken?: string,
 ): Promise<ProductWithPrice[]> {
   // Attach prices only to the products returned by the backend search.
-  const products = await getProducts(baseUrl, fetchFn, filters, adminToken);
+  const products = await getProducts(baseUrl, fetchFn, filters, adminToken)
 
   return mapWithConcurrency(products, concurrency, (product) =>
     withCurrentPrice(product, baseUrl, fetchFn),
-  );
+  )
 }
 
 export async function getProductsByName(
@@ -154,5 +168,5 @@ export async function getProductsByName(
   fetchFn: typeof fetch = fetch,
   name: string,
 ): Promise<Product[]> {
-  return getProducts(baseUrl, fetchFn, { q: name.trim() });
+  return getProducts(baseUrl, fetchFn, { q: name.trim() })
 }

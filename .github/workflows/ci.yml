@@ -68,7 +68,7 @@ jobs:
           node-version-file: ".nvmrc"
       - run: npm ci
       - run: npm run lint
-      - run: npm run format
+      - run: npm run format:check
       - name: Test
         id: test
         run: |
@@ -92,7 +92,6 @@ jobs:
         working-directory: coverage-base
         run: |
           npm ci
-          npm run format
           "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run --coverage \
             --coverage.include='src/**/*.ts' --coverage.exclude='src/tests/**' \
             --coverage.reporter=json-summary --coverage.reportsDirectory="$RUNNER_TEMP/coverage-base-pending"
