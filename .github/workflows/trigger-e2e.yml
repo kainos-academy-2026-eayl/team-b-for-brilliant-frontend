@@ -1,8 +1,6 @@
 name: Trigger E2E tests
 
 on:
-  push:
-    branches-ignore: [main]
   workflow_call:
     secrets:
       E2E_DISPATCH_TOKEN:
@@ -42,18 +40,21 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           SHA: ${{ github.sha }}
           REF: ${{ github.ref_name }}
+          PR_TITLE: ${{ github.event.pull_request.title || github.event.head_commit.message }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::E2E_DISPATCH_TOKEN must be configured to dispatch and read test harness runs."
             exit 1
           fi
+          PR_TITLE=$(head -n1 <<< "${PR_TITLE:-$REF}")
           echo "DISPATCHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           gh api "repos/$HARNESS_REPO/dispatches" \
             -f event_type=frontend-push \
             -f "client_payload[repository]=$REPOSITORY" \
             -f "client_payload[sha]=$SHA" \
             -f "client_payload[ref]=$REF" \
-            -f "client_payload[request_id]=$REQUEST_ID"
+            -f "client_payload[request_id]=$REQUEST_ID" \
+            -f "client_payload[pr_title]=$PR_TITLE"
 
       - name: Wait for test harness result
         id: wait
@@ -67,7 +68,7 @@ jobs:
                 -f event=repository_dispatch -f "created=>=$DISPATCHED_AT" \
                 -f per_page=100 --paginate --slurp)
               run_id=$(jq -r --arg request_id "$REQUEST_ID" \
-                'first(.[].workflow_runs[] | select(.display_title == $request_id) | .id) // empty' \
+                'first(.[].workflow_runs[] | select(.display_title | endswith("[" + $request_id + "]")) | .id) // empty' \
                 <<< "$runs")
             fi
 
