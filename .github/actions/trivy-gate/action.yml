@@ -94,14 +94,6 @@ runs:
         sarif_file: ${{ github.workspace }}/trivy-reports/${{ inputs.label }}.sarif
         category: trivy-${{ inputs.label }}
 
-    - name: Upload SARIF for PR summary
-      if: steps.sarif-scan.outcome == 'success' && github.event_name == 'pull_request'
-      uses: actions/upload-artifact@v6
-      with:
-        name: sarif-${{ inputs.label }}
-        path: ${{ github.workspace }}/trivy-reports/${{ inputs.label }}.sarif
-        retention-days: 1
-
     - name: Gate scan
       id: gate
       uses: aquasecurity/trivy-action@v0.36.0
@@ -119,6 +111,32 @@ runs:
         trivyignores: ${{ inputs.baseline != '' && format('{0}/trivy-reports/{1}.ignore.yaml', github.workspace, inputs.label) || '' }}
         # The pull request gate already ran; don't turn main red on pre-existing findings.
         exit-code: ${{ inputs.baseline == '' && github.event_name == 'push' && '0' || '1' }}
+
+    # The PR scan summary reads the report and the gate outcome from this artifact.
+    - name: Record gate outcome for PR summary
+      if: always() && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        LABEL: ${{ inputs.label }}
+        OUTCOME: ${{ steps.gate.outcome }}
+      run: |
+        mkdir -p "$GITHUB_WORKSPACE/trivy-reports"
+        # A skipped gate means an earlier step failed before the gate could run.
+        if [[ "$OUTCOME" == "skipped" ]]; then
+          OUTCOME=error
+        fi
+        echo "$OUTCOME" > "$GITHUB_WORKSPACE/trivy-reports/$LABEL.gate"
+
+    - name: Upload report for PR summary
+      if: always() && github.event_name == 'pull_request'
+      uses: actions/upload-artifact@v6
+      with:
+        name: scan-${{ inputs.label }}
+        path: |
+          ${{ github.workspace }}/trivy-reports/${{ inputs.label }}.sarif
+          ${{ github.workspace }}/trivy-reports/${{ inputs.label }}.gate
+        retention-days: 1
+        if-no-files-found: warn
 
     - name: Report gate failure
       if: failure() && steps.gate.outcome == 'failure'
