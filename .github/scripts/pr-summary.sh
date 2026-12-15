@@ -220,7 +220,7 @@ RENDER_DEFS='
   def fixes($r):
     if $r.compact then ($r.fixes // []) else
     ($r.findings // []) as $f
-    | [ $f | group_by(.package // .rule)[]
+    | [ $f | group_by([(.package // .rule), .version, .fix])[]
         | . as $g | $g[0] as $x
         | ([$g[].severity | rank] | max) as $top
         | ([$g[].location | select(. != null)] | unique) as $locs
