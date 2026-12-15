@@ -86,6 +86,13 @@ only starts on `pass`; failed, cancelled, or timed-out harness runs block Build
 and Docker Compose. The wait is capped at 40 minutes, including queue time.
 The `build` job type-checks and bundles the frontend.
 
+The shared PR comment and its Actions job summary show frontend and Playwright
+pass/fail/skipped totals and frontend source line coverage. Coverage includes
+`src/**/*.ts`, excluding `src/tests/**`. PRs compare coverage against a
+separate run of the base commit. Playwright flaky tests count as passed and are
+also listed separately; unavailable reports are labelled. The harness reporting
+changes must be merged to its default branch before it can supply the totals.
+
 Configure the frontend's `E2E_DISPATCH_TOKEN` Actions secret as a fine-grained
 PAT with **Contents: read and write** and **Actions: read** on the test harness
 repository. The harness's `.github/workflows/ci.yml` must be on its default

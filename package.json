@@ -23,6 +23,7 @@
     "@types/node": "26.4.1",
     "@types/nunjucks": "^3.2.6",
     "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "^5.0.5",
     "esbuild": "0.28.2",
     "supertest": "^7.3.1",
     "tsx": "4.23.13",
@@ -32,6 +33,7 @@
   "dependencies": {
     "dotenv": "17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "husky": "^9.1.7",
     "jsonwebtoken": "^9.0.3",
