@@ -16,7 +16,7 @@
   const mainImage = preview.querySelector('#product-main-image')
   const thumbnails = preview.querySelector('.product-detail__thumbnails')
   // Image URLs are read back from the DOM, so only allow blob: and same-origin URLs.
-  const SAFE_IMAGE_SRC = /^(?:\/(?![/\\])[\w\-./%~]*(?:\?[\w\-.%=&~]*)?|blob:https?:\/\/[\w.\-:]+\/[\w-]+)$/
+  const SAFE_IMAGE_SRC = /^(?:\/(?![/\\])[\w\-./%~]*(?:\?[\w\-.%=&~]*)?|blob:https?:\/\/(?:\[[0-9a-fA-F:.]+\]|[\w.\-]+)(?::\d+)?\/[\w-]+)$/
 
   function safeImageSrc(value) {
     return typeof value === 'string' && SAFE_IMAGE_SRC.test(value) ? value : ''
