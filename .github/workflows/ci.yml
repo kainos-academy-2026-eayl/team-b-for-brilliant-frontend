@@ -287,6 +287,47 @@ jobs:
           path: ${{ runner.temp }}/codeql/*.sarif
           retention-days: 1
 
+  zizmor:
+    name: zizmor workflow scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor
+        run: python3 -m pip install --user zizmor==1.16.3
+
+      - name: Scan workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/zizmor"
+          "$(python3 -m site --user-base)/bin/zizmor" --format sarif --no-exit-codes .github > "$RUNNER_TEMP/zizmor/zizmor.sarif"
+
+      - name: Upload SARIF to Security tab
+        if: github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/zizmor/zizmor.sarif
+          category: zizmor
+
+      - name: Upload SARIF for PR summary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-zizmor
+          path: ${{ runner.temp }}/zizmor/zizmor.sarif
+          retention-days: 1
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -416,7 +457,7 @@ jobs:
   pr-summary:
     name: PR scan summary
     # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql, hadolint]
+    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql, hadolint, zizmor]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -470,7 +511,8 @@ jobs:
               {"id": "hadolint", "name": "Hadolint Dockerfile lint", "job": "hadolint",
                "failSeverity": "high",
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
-              {"id": "codeql", "name": "CodeQL", "job": "codeql"}
+              {"id": "codeql", "name": "CodeQL", "job": "codeql"},
+              {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
 
