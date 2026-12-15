@@ -274,7 +274,7 @@ RENDER_DEFS='
 RENDER_MAIN='
   . as $results
   | ($results | map(select(.source == "ci")) | length == 0) as $pending
-  ([.[] | select(.kind == "test-summary")][0].markdown // null) as $testSummary
+  | ([.[] | select(.kind == "test-summary")][0].markdown // null) as $testSummary
   | map(select(.kind != "test-summary")) as $results
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
   | ($results | map(select(.status == "pass")) | length) as $passed
