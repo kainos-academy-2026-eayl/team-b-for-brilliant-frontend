@@ -13,6 +13,42 @@ import {
     type UnavailableItem,
 } from '../services/checkout';
 import type { ProfileService } from '../services/profileService';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
+const customerKey = (req: Request) =>
+    req.auth?.customerId ?? ipKeyGenerator(req.ip ?? '');
+
+const createPlaceOrderLimiter = () => rateLimit({
+    skip: rateLimitDisabled,
+    windowMs: 15 * 60 * 1000,
+    limit: 30,                    // attempts per window
+    standardHeaders: 'draft-8',   // sends RateLimit-* headers
+    legacyHeaders: false,
+    keyGenerator: customerKey,
+    handler: (_req, res) => {
+        res.status(429).set('Retry-After', '900').send('Too many checkout attempts. Try again later.');
+    },
+});
+
+const createApplyDiscountLimiter = () => rateLimit({
+    skip: rateLimitDisabled,
+    windowMs: 15 * 60 * 1000,
+    limit: 50,
+    keyGenerator: customerKey,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+});
+
+const createPageLoadLimiter = () => rateLimit({
+    skip: rateLimitDisabled,
+    windowMs: 5 * 60 * 1000,
+    limit: 100,
+    keyGenerator: customerKey,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+});
 
 const FIELD_MESSAGES = {
     addressChoice: 'We could not use your saved address. Enter a different address instead',
@@ -245,6 +281,9 @@ export function createCheckoutRouter(
     checkout: CheckoutService,
 ): Router {
     const router = Router();
+    const placeOrderLimiter = createPlaceOrderLimiter();
+    const applyDiscountLimiter = createApplyDiscountLimiter();
+    const pageLoadLimiter = createPageLoadLimiter();
 
     // The backend rejected our token (expired, revoked or invalid), so the customer must sign in again
     function signInAgain(req: Request, res: Response) {
@@ -450,6 +489,7 @@ export function createCheckoutRouter(
 
     router.get(
         '/',
+        pageLoadLimiter,
         guarded(async (req, res, token) => {
             const context = await loadContext(token, readReorderID(req.query.reorder));
             if (!context.reorder && !canCheckOut(context.items)) {
@@ -467,6 +507,7 @@ export function createCheckoutRouter(
     // The Apply button: recalculates the total and keeps everything else the customer typed
     router.post(
         '/discount',
+        applyDiscountLimiter,
         guarded(async (req, res, token) => {
             const loaded = await loadPostContext(req, res, token);
             if (!loaded) return;
@@ -485,6 +526,7 @@ export function createCheckoutRouter(
 
     router.post(
         '/',
+        placeOrderLimiter,
         guarded(async (req, res, token) => {
             const loaded = await loadPostContext(req, res, token);
             if (!loaded) return;
