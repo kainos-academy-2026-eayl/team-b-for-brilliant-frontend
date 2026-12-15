@@ -179,15 +179,17 @@ jobs:
 
       # Runs before the gate so findings reach the Security tab and the PR summary even when the gate fails.
       # Hadolint SARIF has no rule severities, so they are added here (error: high, warning: medium, otherwise low)
-      # for the PR summary to rank the findings.
+      # for the PR summary to rank the findings. The message and a docs link are kept for its suggested fixes.
       - name: Report Dockerfile findings
         run: |
           mkdir -p "$RUNNER_TEMP/hadolint-report"
           git ls-files -z '*Dockerfile*' \
             | xargs -0 -r "$RUNNER_TEMP/hadolint" --no-fail --format sarif \
-            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level}]
+            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level, message: .message.text}]
                 | unique_by(.id)
-                | map({id, shortDescription: {text: .id},
+                | map({id, shortDescription: {text: (.message // .id)},
+                       helpUri: (if (.id | startswith("SC")) then "https://www.shellcheck.net/wiki/\(.id)"
+                                 else "https://github.com/hadolint/hadolint/wiki/\(.id)" end),
                        properties: {"security-severity": ({"error": "8.0", "warning": "5.0"}[.level] // "2.0")}})))' \
             > "$RUNNER_TEMP/hadolint-report/hadolint.sarif"
 
@@ -449,7 +451,8 @@ jobs:
           path: scans
 
       # To add a scanner: upload a `scan-<id>` artifact from its job, add the job to `needs`, and add an entry here.
-      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the next step.
+      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the suggested fix.
+      # Entries are listed in the order they appear in the comment.
       - name: Collect scan results
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -459,6 +462,9 @@ jobs:
               {"id": "gitleaks", "name": "Gitleaks secret scan", "job": "secret-scan", "reportless": true,
                "failSeverity": "critical",
                "failAction": "remove the leaked secret from the flagged commits, rotate it, and rewrite the history (values are redacted in the job log)"},
+              {"id": "test-harness", "name": "Test harness (end-to-end)", "job": "e2e", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the failing end-to-end tests or the behaviour they cover; the test harness run has the failed tests, traces and reports"},
               {"id": "project", "name": "Trivy project scan", "job": "trivy-fs"},
               {"id": "frontend-image", "name": "Trivy frontend image scan", "job": "docker-compose"},
               {"id": "hadolint", "name": "Hadolint Dockerfile lint", "job": "hadolint",
