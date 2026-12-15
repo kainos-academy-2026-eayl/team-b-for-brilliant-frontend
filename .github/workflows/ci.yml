@@ -414,8 +414,7 @@ jobs:
   pr-summary:
     name: PR scan summary
     # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql]
-    needs: [secret-scan, trivy-fs, docker-compose, hadolint, codeql]
+    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql, hadolint]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
