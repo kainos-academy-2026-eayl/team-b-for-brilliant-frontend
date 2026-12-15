@@ -160,8 +160,16 @@ jobs:
           echo "$OUTCOME" > "$RUNNER_TEMP/hadolint-report/hadolint.gate"
 
       # Fork pull requests get a read-only token and cannot upload.
+      - name: Check SARIF report exists
+        id: sarif_report
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/hadolint-report/hadolint.sarif" ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload SARIF to Security tab
-        if: always() && github.event.pull_request.head.repo.fork != true && hashFiles(format('{0}/hadolint-report/hadolint.sarif', runner.temp)) != ''
+        if: always() && github.event.pull_request.head.repo.fork != true && steps.sarif_report.outputs.exists == 'true'
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ runner.temp }}/hadolint-report/hadolint.sarif
