@@ -14,6 +14,9 @@ on:
       run_url:
         description: URL of the correlated test harness run
         value: ${{ jobs.dispatch.outputs.run_url }}
+      test_totals:
+        description: Playwright test totals from the correlated harness run
+        value: ${{ jobs.dispatch.outputs.test_totals }}
 
 permissions: {}
 
@@ -27,6 +30,7 @@ jobs:
     outputs:
       result: ${{ steps.result.outputs.result }}
       run_url: ${{ steps.wait.outputs.run_url }}
+      test_totals: ${{ steps.totals.outputs.totals }}
     env:
       # Fine-grained PAT: Contents read/write and Actions read on the harness.
       GH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
@@ -68,6 +72,7 @@ jobs:
             fi
 
             if [ -n "$run_id" ]; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
               run=$(gh api "repos/$HARNESS_REPO/actions/runs/$run_id")
               run_url=$(jq -r '.html_url' <<< "$run")
               echo "run_url=$run_url" >> "$GITHUB_OUTPUT"
@@ -89,12 +94,36 @@ jobs:
           echo "::error::Timed out after 40 minutes waiting for test harness request $REQUEST_ID."
           exit 1
 
+      - name: Retrieve Playwright test totals
+        id: totals
+        if: ${{ !cancelled() && steps.wait.outputs.run_id != '' }}
+        continue-on-error: true
+        env:
+          HARNESS_RUN_ID: ${{ steps.wait.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          artifact_id=$(gh api "repos/$HARNESS_REPO/actions/runs/$HARNESS_RUN_ID/artifacts" --paginate --slurp |
+            jq -r '[.[].artifacts[] | select(.name == "playwright-test-totals" and .expired == false)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$artifact_id" ]; then
+            echo "::warning::Playwright test totals were not uploaded by the harness."
+            exit 1
+          fi
+          gh api "repos/$HARNESS_REPO/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/playwright-totals.zip"
+          unzip -p "$RUNNER_TEMP/playwright-totals.zip" test-summary.json > "$RUNNER_TEMP/playwright-totals.json"
+          totals=$(jq -ce 'select([.passed, .failed, .skipped, .flaky, .errors] | all(type == "number" and . >= 0 and floor == .))' "$RUNNER_TEMP/playwright-totals.json")
+          echo "totals=$totals" >> "$GITHUB_OUTPUT"
+
+      - name: Report unavailable Playwright totals
+        if: ${{ !cancelled() && steps.totals.outcome == 'failure' }}
+        run: echo "::warning::Playwright totals are unavailable; check the retrieval step logs."
+
       - name: Publish pass or fail result
         id: result
         if: always()
         env:
           WAIT_OUTCOME: ${{ steps.wait.outcome }}
           RUN_URL: ${{ steps.wait.outputs.run_url }}
+          TEST_TOTALS: ${{ steps.totals.outputs.totals }}
         run: |
           result=fail
           if [ "$WAIT_OUTCOME" = "success" ]; then
@@ -102,6 +131,18 @@ jobs:
           fi
           echo "result=$result" >> "$GITHUB_OUTPUT"
           echo "### Test harness: $result" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$TEST_TOTALS" ]; then
+            {
+              echo
+              echo "| Passed | Failed | Skipped | Flaky | Errors outside tests |"
+              echo "| ---: | ---: | ---: | ---: | ---: |"
+              jq -r '"| \(.passed) | \(.failed) | \(.skipped) | \(.flaky) | \(.errors) |"' <<< "$TEST_TOTALS"
+              echo
+              echo "Flaky tests are included in passed."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Playwright test totals are unavailable." >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -n "$RUN_URL" ]; then
             echo "[View test harness run]($RUN_URL)" >> "$GITHUB_STEP_SUMMARY"
           fi
