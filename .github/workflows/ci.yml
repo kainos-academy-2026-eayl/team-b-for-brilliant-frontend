@@ -286,30 +286,17 @@ jobs:
           retention-days: 1
 
   dependency-review:
-    name: Dependency review
+    name: OSV dependency scan
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
-    outputs:
-      outcome: ${{ steps.review.outcome }}
-      comment: ${{ steps.review.outputs.comment-content }}
-      vulnerable: ${{ steps.review.outputs.vulnerable-changes }}
-    steps:
-      - name: Review dependency changes
-        id: review
-        uses: actions/dependency-review-action@v5
-        continue-on-error: true
-        with:
-          warn-only: true
-          fail-on-scopes: runtime, development, unknown
-
-      - name: Report review failure
-        if: steps.review.outcome == 'failure'
-        run: |
-          echo "::warning::Dependency review failed. Check the review step logs."
-          echo "Dependency review failed. Check the review step logs." >> "$GITHUB_STEP_SUMMARY"
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.7.1
+    with:
+      scan-args: --lockfile=./package-lock.json
+      fail-on-vuln: false
+      upload-sarif: false
 
   e2e:
     name: Test harness gate
@@ -474,6 +461,14 @@ jobs:
           pattern: scan-*
           path: scans
 
+      - name: Download dependency review report
+        if: needs.dependency-review.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: OSV Scanner SARIF file
+          path: scans/scan-dependency-review
+
       # To add a scanner: upload a `scan-<id>` artifact from its job, add the job to `needs`, and add an entry here.
       # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the next step.
       - name: Collect scan results
@@ -491,43 +486,9 @@ jobs:
                "failSeverity": "high",
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
               {"id": "codeql", "name": "CodeQL", "job": "codeql"},
-              {"id": "dependency-review", "name": "Dependency review", "job": "dependency-review", "reportless": true}
+              {"id": "dependency-review", "name": "OSV dependency scan", "job": "dependency-review"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
-
-      - name: Set dependency review result
-        env:
-          DEPENDENCY_REVIEW_OUTCOME: ${{ needs.dependency-review.outputs.outcome }}
-          DEPENDENCY_REVIEW_VULNERABLE_CHANGES: ${{ needs.dependency-review.outputs.vulnerable }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          status="error"
-          if [[ "$DEPENDENCY_REVIEW_OUTCOME" == "success" ]]; then
-            vulnerable_changes="$DEPENDENCY_REVIEW_VULNERABLE_CHANGES"
-            if ! jq -e 'type == "array"' <<< "$vulnerable_changes" > /dev/null; then
-              echo "::error::Dependency Review returned invalid vulnerable-changes JSON."
-              exit 1
-            fi
-            if jq -e 'length > 0' <<< "$vulnerable_changes" > /dev/null; then
-              status="warn"
-            else
-              status="pass"
-            fi
-          fi
-
-          jq -n --arg status "$status" --arg url "$RUN_URL" '
-            {
-              id: "dependency-review",
-              name: "Dependency review",
-              status: $status,
-              findingsKnown: false,
-              findings: [],
-              actions: (if $status == "warn" then
-                [{severity: "info", text: "Review vulnerable dependency changes in the Dependency review details below"}]
-              else [] end),
-              url: $url
-            }
-          ' > results/dependency-review.json
 
       - name: Download frontend test reports
         id: reports
@@ -544,8 +505,6 @@ jobs:
       - name: Include test and coverage summary
         env:
           PLAYWRIGHT_TOTALS: ${{ needs.e2e.outputs.test_totals }}
-          DEPENDENCY_REVIEW_STATUS: ${{ needs.dependency-review.outputs.outcome }}
-          DEPENDENCY_REVIEW_COMMENT: ${{ needs.dependency-review.outputs.comment }}
         run: |
           if node --test .github/scripts/test-summary.test.mjs &&
              node .github/scripts/test-summary.mjs test-summary-reports > test-and-coverage-summary.md; then
@@ -554,20 +513,6 @@ jobs:
             echo "::warning::Test and coverage summary generation failed; check the logs."
             printf '%s\n' '## Test and coverage summary' '' 'Test and coverage results are unavailable.' > test-and-coverage-summary.md
           fi
-          {
-            echo
-            echo "## Dependency review"
-            echo
-            if [[ "$DEPENDENCY_REVIEW_STATUS" == "success" ]]; then
-              if [[ -n "$DEPENDENCY_REVIEW_COMMENT" ]]; then
-                printf '%s\n' "$DEPENDENCY_REVIEW_COMMENT"
-              else
-                echo "Dependency review completed; no additional details were returned."
-              fi
-            else
-              echo "Dependency review did not complete successfully. Check the Dependency Review job logs."
-            fi
-          } >> test-and-coverage-summary.md
           jq -Rs '{kind: "test-summary", markdown: .}' test-and-coverage-summary.md > results/test-summary.json
 
       - name: Post or update PR comment
