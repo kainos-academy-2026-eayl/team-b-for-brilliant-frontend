@@ -549,6 +549,7 @@ jobs:
         run: |
           if node --test .github/scripts/test-summary.test.mjs &&
              node .github/scripts/test-summary.mjs test-summary-reports > test-and-coverage-summary.md; then
+            :
           else
             echo "::warning::Test and coverage summary generation failed; check the logs."
             printf '%s\n' '## Test and coverage summary' '' 'Test and coverage results are unavailable.' > test-and-coverage-summary.md
