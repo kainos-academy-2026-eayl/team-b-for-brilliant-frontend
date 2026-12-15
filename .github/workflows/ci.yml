@@ -295,7 +295,15 @@ jobs:
     name: Test harness gate
     needs: lint-test
     # Dependabot PRs cannot read E2E_DISPATCH_TOKEN, so the harness is not dispatched for them.
-    if: github.actor != 'dependabot[bot]'
+    # Nightly and manual runs always dispatch it, even when earlier jobs failed, so the report is complete.
+    if: >-
+      !cancelled() &&
+      github.actor != 'dependabot[bot]' &&
+      (
+        needs.lint-test.result == 'success' ||
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch'
+      )
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
       E2E_DISPATCH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
@@ -313,16 +321,21 @@ jobs:
   build:
     name: Build
     needs: [lint-test, e2e, trivy-fs, hadolint]
+    # Nightly and manual runs always build, even when lint, tests or other scans failed, so the report is complete.
     if: >-
       !cancelled() &&
-      needs.lint-test.result == 'success' &&
-      needs.trivy-fs.result == 'success' &&
-      needs.hadolint.result == 'success' &&
       (
-        needs.e2e.outputs.result == 'pass' ||
-        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped') ||
         github.event_name == 'schedule' ||
-        github.event_name == 'workflow_dispatch'
+        github.event_name == 'workflow_dispatch' ||
+        (
+          needs.lint-test.result == 'success' &&
+          needs.trivy-fs.result == 'success' &&
+          needs.hadolint.result == 'success' &&
+          (
+            needs.e2e.outputs.result == 'pass' ||
+            (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+          )
+        )
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -339,7 +352,14 @@ jobs:
     name: Docker Compose
     needs: build
     # Overrides the implicit success(), which would skip this job when the Dependabot-skipped e2e ancestor is skipped.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    # Nightly and manual runs always run it (it builds everything itself) so the stack health and image scan are reported.
+    if: >-
+      !cancelled() &&
+      (
+        needs.build.result == 'success' ||
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
