@@ -4,6 +4,7 @@
 # Usage:
 #   pr-summary.sh collect <scan-dir> <results-dir>     Turn scan-* artifacts into result files (needs SCANNERS and NEEDS).
 #   pr-summary.sh render  <existing-body|-> <results-dir> <source> <out.md>
+#                         (optional env: SUMMARY_TITLE, SUMMARY_FOOTER, SUMMARY_NO_STATE=1 to omit the state comment)
 #   pr-summary.sh publish <results-dir> <source>       Render, then create or update the PR comment.
 #
 # A result file is JSON: {id, name, status, findingsKnown, findings: [...], url?, actions?: [...], failSeverity?, failAction?}
@@ -69,7 +70,7 @@ collect() {
   mkdir -p "$out_dir"
   shopt -s nullglob
 
-  local count i scanner id job job_result dir sarif_files gate_files gate findings status
+  local count i scanner id job job_result job_output job_url dir sarif_files gate_files gate findings status
   count="$(jq 'length' <<< "$SCANNERS")"
   for ((i = 0; i < count; i++)); do
     scanner="$(jq -c ".[$i]" <<< "$SCANNERS")"
@@ -77,6 +78,9 @@ collect() {
     job="$(jq -r '.job' <<< "$scanner")"
     job_result="$(jq -r --arg job "$job" '.[$job].result // "skipped"' <<< "$NEEDS")"
     dir="$scan_dir/scan-$id"
+    # Jobs that call a reusable workflow (the test harness) report pass|fail and a run link as outputs.
+    job_output="$(jq -r --arg job "$job" '.[$job].outputs.result // ""' <<< "$NEEDS")"
+    job_url="$(jq -r --arg job "$job" '.[$job].outputs.run_url // ""' <<< "$NEEDS")"
 
     sarif_files=()
     gate_files=()
@@ -87,6 +91,10 @@ collect() {
     gate=""
     if [[ ${#gate_files[@]} -gt 0 ]]; then
       gate="$(tr -d '[:space:]' < "${gate_files[0]}")"
+    elif [[ "$job_output" == "pass" ]]; then
+      gate="success"
+    elif [[ "$job_output" == "fail" ]]; then
+      gate="failure"
     fi
 
     findings='[]'
@@ -120,14 +128,15 @@ collect() {
     fi
 
     jq -n --argjson scanner "$scanner" --argjson findings "$findings" --arg status "$status" \
-      --argjson max "$MAX_STORED_FINDINGS" --arg run_url "${RUN_URL:-}" '
+      --argjson max "$MAX_STORED_FINDINGS" --arg run_url "${RUN_URL:-}" --arg job_url "$job_url" --argjson order "$i" '
       def count($s): [$findings[] | select(.severity == $s)] | length;
       $scanner + {
         status: $status,
         findingsKnown: (($scanner.reportless // false) | not),
         counts: {critical: count("critical"), high: count("high"), medium: count("medium"), low: count("low")},
         findings: $findings[:$max],
-        url: (if $scanner.url then $scanner.url elif $run_url != "" then $run_url else null end)
+        order: $order,
+        url: (if $scanner.url then $scanner.url elif $job_url != "" then $job_url elif $run_url != "" then $run_url else null end)
       }
       | del(.reportless, .job)' > "$out_dir/$id.json"
   done
@@ -216,7 +225,7 @@ RENDER_MAIN='
   | (["critical", "high", "medium", "low"] | map(. as $s | [$results[] | sevcount(.; $s)] | add // 0)) as $tot
   | [
       $marker,
-      "## PR scan summary",
+      "## \($title)",
       "",
       (if ($results | length) == 0 then "No scan results yet."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
@@ -240,7 +249,7 @@ RENDER_MAIN='
       (if $testSummary then $testSummary, "" else empty end),
       "<sub>" + ([ (if $head != "" then "Commit `\($head[0:7])`" else empty end),
                   (if $sectab != "" then "[Security tab](\($sectab))" else empty end),
-                  "Updated by CI; a new push refreshes this comment" ] | join(" · ")) + "</sub>",
+                  $footer ] | join(" · ")) + "</sub>",
       (if $trimmed then "<sub>Some details were trimmed to fit GitHub\u0027s comment size limit; use the report links for the full list.</sub>" else null end)
     ] | map(select(. != null)) | join("\n")
 '
@@ -272,9 +281,9 @@ render() {
       | ($prev | map(select(.source != $source and ($head == "" or .headSha == $head)))) + $new
       | map(.counts //= (. as $r | ["critical", "high", "medium", "low"]
           | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
-      | sort_by(.source)' <(echo "$prev") "${new_files[@]}")"
+      | sort_by([.source, (.order // 0)])' <(echo "$prev") "${new_files[@]}")"
   else
-    merged="$(jq -c --arg source "$source" --arg head "${HEAD_SHA:-}" 'map(select(.source != $source and ($head == "" or .headSha == $head))) | sort_by(.source)' <<< "$prev")"
+    merged="$(jq -c --arg source "$source" --arg head "${HEAD_SHA:-}" 'map(select(.source != $source and ($head == "" or .headSha == $head))) | sort_by([.source, (.order // 0)])' <<< "$prev")"
   fi
 
   # Retry with less detail until the body plus the hidden state fits; counts and report links are always kept.
@@ -282,12 +291,19 @@ render() {
   for level in "${DETAIL_LEVELS[@]}"; do
     read -r topn maxacts storen maxstore <<< "$level"
     local args=(--arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}"
+      --arg title "${SUMMARY_TITLE:-PR scan summary}"
+      --arg footer "${SUMMARY_FOOTER:-Updated by CI; a new push refreshes this comment}"
       --argjson topn "$topn" --argjson maxacts "$maxacts" --argjson storen "$storen"
       --argjson maxstoreacts "$maxstore" --argjson trimmed "$trimmed")
     compacted="$(jq -c "${args[@]}" "$RENDER_DEFS"$'\n'"map(compact)" <<< "$merged")"
     body="$(jq -r "${args[@]}" "$RENDER_DEFS"$'\n'"$RENDER_MAIN" <<< "$compacted")"
     state="$(jq -c . <<< "$compacted" | gzip -n -9 | base64 | tr -d '\n')"
-    printf '%s\n\n%s%s -->\n' "$body" "$STATE_PREFIX" "$state" > "$out"
+    # The state comment lets later runs merge into a PR comment; a standalone report doesn't need it.
+    if [[ -n "${SUMMARY_NO_STATE:-}" ]]; then
+      printf '%s\n' "$body" > "$out"
+    else
+      printf '%s\n\n%s%s -->\n' "$body" "$STATE_PREFIX" "$state" > "$out"
+    fi
     size="$(wc -c < "$out")"
     if [[ "$size" -le "$MAX_BODY_BYTES" ]]; then
       return 0
