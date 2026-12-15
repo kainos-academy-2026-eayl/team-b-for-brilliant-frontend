@@ -1,5 +1,6 @@
-import path from 'node:path'
 import { randomBytes } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import path from 'node:path'
 import express, { type Express, type Request, type Response } from 'express'
 import helmet from 'helmet'
 import nunjucks from 'nunjucks'
@@ -8,26 +9,23 @@ import {
   createAccountClient,
 } from './clients/accountClient'
 import { createAdminClient } from './clients/adminClient'
-import { createAdminLoginRouter } from './controllers/adminLogin'
-import {
-  type AdminAuthService,
-  createAdminAuthService,
-} from './services/adminAuthService'
-import { createAuthRouter } from './controllers/auth-controllers'
+import { createTokenClient, type TokenClient } from './clients/tokenClient'
 import { adminAccountRouter } from './controllers/adminAccount'
+import { createAdminLoginRouter } from './controllers/adminLogin'
+import { createAuthRouter } from './controllers/auth-controllers'
 import { createBasketRouter } from './controllers/basket'
 import { createCheckoutRouter } from './controllers/checkout'
 import { createDiscountsRouter } from './controllers/discounts'
 import { createImagesRouter } from './controllers/images'
+import { createProductEditorRouter } from './controllers/productEditor'
 import { createProductsRouter } from './controllers/products'
 import { createProfileRouter } from './controllers/profile'
 import { createAccountRouter } from './controllers/register'
 import { createRegistrationDetailsRouter } from './controllers/registrationDetails'
 import { verifyEmailRouter } from './controllers/verifyEmail'
-import { csrfProtection } from './middleware/csrf'
-import { createBrowserState } from './middleware/browserState'
 import { createAuthentication } from './middleware/authentication'
-import { createTokenClient, type TokenClient } from './clients/tokenClient'
+import { createBrowserState } from './middleware/browserState'
+import { csrfProtection } from './middleware/csrf'
 import {
   createLoginThrottle,
   type LoginThrottle,
@@ -37,6 +35,10 @@ import { requireAuth } from './middleware/requireAuth'
 import type { Discount } from './models/discount'
 import type { ProductWithPrice } from './models/product'
 import { createHomeRouter } from './routes/home'
+import {
+  type AdminAuthService,
+  createAdminAuthService,
+} from './services/adminAuthService'
 import { createAuthService } from './services/authService'
 import { type BasketService, createBasketService } from './services/basket'
 import {
@@ -50,6 +52,10 @@ import {
   getDiscounts,
 } from './services/discounts'
 import { fetchImage, type ProxiedImage } from './services/images'
+import {
+  createProductEditorService,
+  type ProductEditorService,
+} from './services/productEditor'
 import {
   getApiBaseUrl,
   getProducts,
@@ -66,11 +72,6 @@ import type {
   getSecurityQuestions,
   saveRegistrationDetails,
 } from './services/registrationDetails'
-import { createProductEditorRouter } from './controllers/productEditor'
-import {
-  createProductEditorService,
-  type ProductEditorService,
-} from './services/productEditor'
 
 interface AppOptions {
   tokenClient?: TokenClient
@@ -104,36 +105,36 @@ export function createApp(options: AppOptions = {}): Express {
 
   if (isProd) app.set('trust proxy', 1)
 
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      strictTransportSecurity: false,
-      xFrameOptions: { action: 'deny' },
-    }),
-  )
-
   const apiOrigin = process.env.API_BASE_URL
     ? new URL(process.env.API_BASE_URL).origin
     : null
   app.use((_req, res, next) => {
-    const nonce = randomBytes(16).toString('base64')
-    res.locals.cspNonce = nonce
-    res.setHeader(
-      'Content-Security-Policy',
-      [
-        "default-src 'self'",
-        `script-src 'self' 'nonce-${nonce}'`,
-        `style-src 'self' 'nonce-${nonce}'`,
-        "img-src 'self' data: http: https:",
-        `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ''}`,
-        "object-src 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-        "frame-ancestors 'none'",
-      ].join('; '),
-    )
+    res.locals.cspNonce = randomBytes(16).toString('base64')
     next()
   })
+  const cspNonce = (_req: IncomingMessage, res: ServerResponse) =>
+    `'nonce-${(res as ServerResponse & { locals: { cspNonce: string } }).locals.cspNonce}'`
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", cspNonce],
+          styleSrc: ["'self'", cspNonce],
+          imgSrc: ["'self'", 'data:', 'http:', 'https:'],
+          connectSrc: apiOrigin ? ["'self'", apiOrigin] : ["'self'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      strictTransportSecurity: false,
+      xFrameOptions: { action: 'deny' },
+    }),
+  )
 
   nunjucks.configure(path.resolve('views'), {
     autoescape: true,
