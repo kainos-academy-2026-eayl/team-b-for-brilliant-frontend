@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import nunjucks from 'nunjucks';
 import {
@@ -136,6 +137,13 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(createBrowserState());
   app.use(csrfProtection);
+  app.use(rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
+  }));
   app.use(createAuthentication(options.tokenClient ?? createTokenClient(getApiBaseUrl())));
   app.use((req, res, next) => {
     res.locals.isSignedIn = Boolean(req.auth);
