@@ -221,6 +221,7 @@ RENDER_MAIN='
       (if ($results | length) == 0 then "No scan results yet."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
        elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
+       elif ($results | any(.status == "warn")) then "⚠️ **One or more scans reported warnings**; review the results below."
        elif ($results | any(.status == "skipped")) then "⏭️ **Some scans did not run**; review the results below."
        elif ($results | all(.status == "pass")) then "✅ **All scans passed** with no findings."
        else "⚠️ **Not all scans passed**; review the results below." end),
