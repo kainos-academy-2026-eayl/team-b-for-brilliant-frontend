@@ -69,7 +69,57 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format
-      - run: npm test
+      - name: Test
+        id: test
+        run: |
+          npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/frontend-tests.json" \
+            --coverage --coverage.include='src/**/*.ts' --coverage.exclude='src/tests/**' \
+            --coverage.reporter=json-summary --coverage.reportsDirectory="$RUNNER_TEMP/coverage-current"
+
+      - name: Checkout base for coverage comparison
+        id: base-checkout
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: coverage-base
+
+      - name: Measure base coverage
+        id: base-coverage
+        if: ${{ !cancelled() && steps.base-checkout.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: coverage-base
+        run: |
+          npm ci
+          npm run format
+          "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run --coverage \
+            --coverage.include='src/**/*.ts' --coverage.exclude='src/tests/**' \
+            --coverage.reporter=json-summary --coverage.reportsDirectory="$RUNNER_TEMP/coverage-base-pending"
+          mkdir -p "$RUNNER_TEMP/coverage-base"
+          cp "$RUNNER_TEMP/coverage-base-pending/coverage-summary.json" "$RUNNER_TEMP/coverage-base/coverage-summary.json"
+
+      - name: Report unavailable base coverage
+        if: ${{ !cancelled() && (steps.base-checkout.outcome == 'failure' || steps.base-coverage.outcome == 'failure') }}
+        run: echo "::warning::Base coverage could not be calculated; check the base coverage logs."
+
+      - name: Upload frontend test reports
+        id: test-reports
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: frontend-test-summary
+          path: |
+            ${{ runner.temp }}/frontend-tests.json
+            ${{ runner.temp }}/coverage-current/coverage-summary.json
+            ${{ runner.temp }}/coverage-base/coverage-summary.json
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Report frontend report upload failure
+        if: ${{ !cancelled() && steps.test-reports.outcome == 'failure' }}
+        run: echo "::warning::Frontend test reports could not be uploaded; check the lint and test job."
 
   trivy-fs:
     name: Trivy project scan
@@ -276,7 +326,7 @@ jobs:
   pr-summary:
     name: PR scan summary
     # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, trivy-fs, docker-compose, codeql]
+    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -295,6 +345,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
 
       # Each scanner uploads a `scan-<id>` artifact holding its SARIF report and/or `.gate` outcome file.
       - name: Download scan reports
@@ -321,6 +376,30 @@ jobs:
               {"id": "codeql", "name": "CodeQL", "job": "codeql"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
+
+      - name: Download frontend test reports
+        id: reports
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: frontend-test-summary
+          path: test-summary-reports
+
+      - name: Report missing frontend reports
+        if: steps.reports.outcome == 'failure'
+        run: echo "::warning::Frontend test reports are unavailable; check the lint and test job."
+
+      - name: Include test and coverage summary
+        env:
+          PLAYWRIGHT_TOTALS: ${{ needs.e2e.outputs.test_totals }}
+        run: |
+          if node --test .github/scripts/test-summary.test.mjs &&
+             node .github/scripts/test-summary.mjs test-summary-reports > test-and-coverage-summary.md; then
+            jq -Rs '{kind: "test-summary", markdown: .}' test-and-coverage-summary.md > results/test-summary.json
+          else
+            echo "::warning::Test and coverage summary generation failed; check the logs."
+            jq -n '{kind: "test-summary", markdown: "## Test and coverage summary\n\nTest and coverage results are unavailable."}' > results/test-summary.json
+          fi
 
       - name: Post or update PR comment
         env:
