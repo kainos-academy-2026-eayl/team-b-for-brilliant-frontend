@@ -284,7 +284,7 @@ RENDER_MAIN='
       $marker,
       "## PR scan summary",
       "",
-      (if $pending then "⏳ **The CI pipeline is still running for this commit.** Only the results below have arrived; this comment updates when it finishes."
+      (if $pending then "ℹ️ **No CI pipeline results are available for this commit.** Only the results below have been reported; CI results are added here if it reports for this commit."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
        elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
        elif ($results | any(.status == "skipped")) then "⏭️ **Some scans did not run**; review the results below."
@@ -303,7 +303,7 @@ RENDER_MAIN='
       (if ($fixsections | length) > 0 then ("### Suggested fixes", "", ($fixsections[]), "") else empty end),
       "### Next steps, most critical first",
       "",
-      (if ($acts | length) == 0 and $pending then "- ⏳ Waiting for the CI pipeline to finish."
+      (if ($acts | length) == 0 and $pending then "- ℹ️ No CI pipeline results are available for this commit."
        elif ($acts | length) == 0 then "- ✅ Nothing to do."
        else (($acts[:$maxacts][] | "- \(.severity | icon) **\(.severity | (.[0:1] | ascii_upcase) + .[1:])**: \(.text)"),
              (if ($acts | length) > $maxacts then "- _…and \(($acts | length) - $maxacts) lower-priority items in the details above_" else empty end))
