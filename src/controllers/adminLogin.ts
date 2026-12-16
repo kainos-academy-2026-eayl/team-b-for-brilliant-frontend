@@ -9,11 +9,28 @@ import { signIn } from '../middleware/authentication';
 
 const DEFAULT_DESTINATION = '/admin/account';
 const ALLOWED_DESTINATIONS: readonly string[] = [DEFAULT_DESTINATION];
+const PRODUCT_EDITOR_PATH = /^\/products\/([^/?#]+)\/edit(?:[?#].*)?$/;
+const PRODUCT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-// Returns the allowlisted constant, never the user-supplied string, so redirects can't carry user input.
+const resolveProductEditor = (path: string): string | undefined => {
+    const encodedID = PRODUCT_EDITOR_PATH.exec(path)?.[1];
+    if (!encodedID) return undefined;
+    let productID: string;
+    try {
+        productID = decodeURIComponent(encodedID);
+    } catch {
+        return undefined;
+    }
+    return PRODUCT_ID.test(productID)
+        ? `/products/${encodeURIComponent(productID)}/edit`
+        : undefined;
+};
+
+// Returns an allowlisted constant or a path rebuilt from validated parts, never the user-supplied string.
 const resolveDestination = (target: unknown): string => {
     const requested = safeRedirect(target, DEFAULT_DESTINATION);
     return ALLOWED_DESTINATIONS.find((destination) => destination === requested)
+        ?? resolveProductEditor(requested)
         ?? DEFAULT_DESTINATION;
 };
 const INVALID_ERROR = 'Invalid email or password.';

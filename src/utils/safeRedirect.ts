@@ -3,6 +3,10 @@ const BASE_ORIGIN = 'http://localhost'
 export function safeRedirect(target: unknown, fallback = '/home'): string {
   if (typeof target !== 'string' || !target.startsWith('/')) return fallback
 
+  // The URL parser drops tabs and newlines, then treats "//" or "/\" as the start of a host. Reject those
+  // inputs before parsing, because a host matching BASE_ORIGIN would otherwise pass the origin check.
+  if (/^\/[/\\]/.test(target.replace(/[\t\n\r]/g, ''))) return fallback
+
   let url: URL
   try {
     url = new URL(target, BASE_ORIGIN)
