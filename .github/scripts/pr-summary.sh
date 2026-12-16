@@ -90,6 +90,9 @@ collect() {
     job_output="$(jq -r --arg job "$job" '.[$job].outputs.result // ""' <<< "$NEEDS")"
     job_url="$(jq -r --arg job "$job" '.[$job].outputs.run_url // ""' <<< "$NEEDS")"
     dir="$scan_dir/scan-$id"
+    # Jobs that call a reusable workflow (the test harness) report pass|fail and a run link as outputs.
+    job_output="$(jq -r --arg job "$job" '.[$job].outputs.result // ""' <<< "$NEEDS")"
+    job_url="$(jq -r --arg job "$job" '.[$job].outputs.run_url // ""' <<< "$NEEDS")"
 
     sarif_files=()
     gate_files=()

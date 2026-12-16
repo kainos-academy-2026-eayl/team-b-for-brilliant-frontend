@@ -44,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event_name == 'schedule' && github.event.repository.default_branch || github.event.pull_request.head.sha || github.sha }}
 
       - name: Install Gitleaks
         run: |
@@ -57,7 +57,7 @@ jobs:
           : "${HEAD_SHA:?Missing head SHA}"
 
           if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            # Scan the checked-out branch, not its commit history.
+            # Scan the checked-out branch (the default branch for the nightly run), not its commit history.
             gitleaks dir --redact --verbose --exit-code 1 .
             exit 0
           fi
