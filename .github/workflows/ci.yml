@@ -361,7 +361,7 @@ jobs:
     name: Test harness gate
     needs: lint-test
     # Dependabot PRs cannot read E2E_DISPATCH_TOKEN, so the harness is not dispatched for them.
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    if: (github.event.pull_request.user.login || github.actor) != 'dependabot[bot]'
     permissions: {}
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
@@ -377,7 +377,7 @@ jobs:
       needs.hadolint.result == 'success' &&
       (
         needs.e2e.outputs.result == 'pass' ||
-        (github.event.pull_request.user.login == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+        ((github.event.pull_request.user.login || github.actor) == 'dependabot[bot]' && needs.e2e.result == 'skipped')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -416,7 +416,7 @@ jobs:
     steps:
       # Dependabot PRs cannot read repository secrets, so they use throwaway values.
       - name: Generate throwaway secrets for Dependabot
-        if: github.event.pull_request.user.login == 'dependabot[bot]'
+        if: (github.event.pull_request.user.login || github.actor) == 'dependabot[bot]'
         working-directory: .
         run: |
           for name in JWT_SECRET COOKIE_SECRET; do
