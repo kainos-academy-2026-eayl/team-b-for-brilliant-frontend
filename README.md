@@ -349,9 +349,10 @@ migrating from Express sessions.
 
 Logout calls `POST /auth/logout`. Invalid, expired or revoked tokens clear
 authentication and protected pages redirect to sign-in. Validation outages
-fail closed with HTTP 503; logout clears local cookies even if validation or
-revocation is unavailable and explicitly reports that revocation could not be
-confirmed. Dynamic responses use `Cache-Control: no-store`. CSRF protection
+return HTTP 503 without signing users out, except on `POST /logout` and
+`POST /admin/account/logout`. Both logout routes clear local authentication
+even if validation or revocation is unavailable and explicitly report that
+revocation could not be confirmed. Dynamic responses use `Cache-Control: no-store`. CSRF protection
 remains required for every state-changing form, with a new CSRF token on sign-in
 and sign-out. No token is stored in localStorage or rendered into HTML.
 

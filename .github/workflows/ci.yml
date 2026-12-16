@@ -35,6 +35,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -68,6 +69,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version-file: ".nvmrc"
@@ -88,6 +91,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
           path: coverage-base
 
@@ -141,6 +145,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       # The baseline is the code before this change; findings already in it don't fail the build.
       - name: Checkout baseline
@@ -149,6 +155,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: trivy-baseline
 
@@ -175,6 +182,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Install Hadolint
         run: |
@@ -262,6 +271,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -299,7 +310,7 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.7.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
     with:
       scan-args: --lockfile=./package-lock.json
       fail-on-vuln: false
@@ -349,7 +360,7 @@ jobs:
     name: Test harness gate
     needs: lint-test
     # Dependabot PRs cannot read E2E_DISPATCH_TOKEN, so the harness is not dispatched for them.
-    if: github.actor != 'dependabot[bot]'
+    if: (github.event.pull_request.user.login || github.actor) != 'dependabot[bot]'
     permissions: {}
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
@@ -365,7 +376,7 @@ jobs:
       needs.hadolint.result == 'success' &&
       (
         needs.e2e.outputs.result == 'pass' ||
-        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+        ((github.event.pull_request.user.login || github.actor) == 'dependabot[bot]' && needs.e2e.result == 'skipped')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -373,6 +384,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version-file: ".nvmrc"
@@ -402,7 +415,7 @@ jobs:
     steps:
       # Dependabot PRs cannot read repository secrets, so they use throwaway values.
       - name: Generate throwaway secrets for Dependabot
-        if: github.actor == 'dependabot[bot]'
+        if: (github.event.pull_request.user.login || github.actor) == 'dependabot[bot]'
         working-directory: .
         run: |
           for name in JWT_SECRET COOKIE_SECRET; do
@@ -414,6 +427,7 @@ jobs:
       - name: Checkout backend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend
@@ -421,6 +435,7 @@ jobs:
       - name: Checkout frontend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       # The baseline image is built from the code before this change, so only new findings fail.
@@ -430,6 +445,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: team-b-for-brilliant-frontend-baseline
 
@@ -482,7 +498,7 @@ jobs:
       !cancelled() &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.fork != true &&
-      github.actor != 'dependabot[bot]'
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Shared with the ZAP workflow, which updates its section of the same comment.
@@ -496,6 +512,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -609,12 +627,13 @@ jobs:
       - name: Checkout frontend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       - name: Checkout backend
         uses: actions/checkout@v5
-
         with:
+          persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend

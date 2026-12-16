@@ -1,5 +1,5 @@
-import type { Request, RequestHandler, Response } from 'express'
-import type { TokenClient } from '../clients/tokenClient'
+import { type Request, type RequestHandler, type Response, Router } from 'express';
+import type { TokenClient } from '../clients/tokenClient';
 import {
   cookieOptions,
   newBrowserState,
@@ -43,27 +43,39 @@ export async function signOut(req: Request, res: Response): Promise<void> {
   if (token) await req.tokenClient.logout(token)
 }
 
+const validationFailure = Router({ caseSensitive: true, strict: true });
+
+validationFailure.post(['/logout', '/admin/account/logout'], (req, res) => {
+  clearAuthentication(req, res);
+  res.status(503).render('error', {
+    message: 'You have been signed out in this browser, but we could not revoke your token. Please try again later.',
+  });
+});
+
+validationFailure.use((_req, res) => {
+  res.status(503).render('error', {
+    message: 'We could not verify your sign-in right now. Please try again later.',
+  });
+});
+
 export function createAuthentication(client: TokenClient): RequestHandler {
   return async (req, res, next) => {
-    req.tokenClient = client
-    const token = readCookie(req, AUTH_COOKIE)
-    res.set('Cache-Control', 'no-store')
-    if (token) {
-      try {
-        const identity = await client.getIdentity(token)
-        if (identity) req.auth = { ...identity, accessToken: token }
-        else clearAuthentication(req, res)
-      } catch (error) {
-        console.error('Token validation failed', error)
-        const loggingOut = res.locals.isLogoutRequest === true
-        if (loggingOut) clearAuthentication(req, res)
-        res.status(503).render('error', {
-          message: loggingOut
-            ? 'You have been signed out in this browser, but we could not revoke your token. Please try again later.'
-            : 'We could not verify your sign-in right now. Please try again later.',
-        })
-        return
-      }
+    req.tokenClient = client;
+    res.set('Cache-Control', 'no-store');
+    const token = readCookie(req, AUTH_COOKIE);
+    if (!token) {
+      next();
+      return;
+    }
+
+    try {
+      const identity = await client.getIdentity(token);
+      if (identity) req.auth = { ...identity, accessToken: token };
+      else clearAuthentication(req, res);
+    } catch (error) {
+      console.error('Token validation failed', error);
+      validationFailure(req, res, next);
+      return;
     }
     next()
   }

@@ -381,17 +381,13 @@ describe('JWT browser authentication', () => {
         throw new Error('offline')
       },
       async logout() {},
-    }
-    const response = await request(createApp({ tokenClient }))
-      .get('/home')
-      .set('Cookie', 'access_token=backend-jwt')
-      .expect(503)
-    expect(response.text).toContain('could not verify your sign-in')
-    expect(
-      cookies(response).some((cookie) => cookie.startsWith('access_token=;')),
-    ).toBe(false)
-  })
-})
+    };
+    const response = await request(createApp({ tokenClient })).get(path)
+      .set('Cookie', 'access_token=backend-jwt').expect(503);
+    expect(response.text).toContain('could not verify your sign-in');
+    expect(cookies(response).some((cookie) => cookie.startsWith('access_token=;'))).toBe(false);
+  });
+});
 
 describe('stateless CSRF and registration state', () => {
   it('does not grant onboarding when a valid progress cookie belongs to a different token', async () => {

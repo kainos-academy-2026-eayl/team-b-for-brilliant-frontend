@@ -5,6 +5,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     # No labels: CI also triggers on "labeled", so each label would start an extra run.
     labels: []
@@ -21,10 +23,15 @@ updates:
           - patch
 
   - package-ecosystem: github-actions
-    directory: /
+    # "/" only covers .github/workflows; composite actions must be listed separately.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     labels: []
     groups:
       actions:
@@ -36,4 +43,6 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     labels: []
