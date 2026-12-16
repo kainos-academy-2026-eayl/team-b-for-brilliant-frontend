@@ -63,6 +63,25 @@ test('marks missing reports unavailable and rejects invalid figures', (context) 
   assert.match(invalid.stderr, /Invalid frontend test totals/)
 })
 
+test('collects test harness results for the health report', (context) => {
+  const dir = temporaryDirectory(context)
+  const results = join(dir, 'results')
+  const result = spawnSync('bash', [prSummary, 'collect', join(dir, 'scans'), results], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      SCANNERS: JSON.stringify([{ id: 'harness', name: 'Test harness', job: 'e2e', reportless: true }]),
+      NEEDS: JSON.stringify({
+        e2e: { result: 'success', outputs: { result: 'fail', run_url: 'https://example.com/run' } },
+      }),
+    },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const collected = JSON.parse(readFileSync(join(results, 'harness.json'), 'utf8'))
+  assert.equal(collected.status, 'fail')
+  assert.equal(collected.url, 'https://example.com/run')
+})
+
 test('keeps test results across scanner updates and replaces stale results', (context) => {
   const dir = temporaryDirectory(context)
   const ciResults = join(dir, 'ci')

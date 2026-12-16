@@ -90,9 +90,6 @@ collect() {
     job_output="$(jq -r --arg job "$job" '.[$job].outputs.result // ""' <<< "$NEEDS")"
     job_url="$(jq -r --arg job "$job" '.[$job].outputs.run_url // ""' <<< "$NEEDS")"
     dir="$scan_dir/scan-$id"
-    # Jobs that call a reusable workflow (the test harness) report pass|fail and a run link as outputs.
-    job_output="$(jq -r --arg job "$job" '.[$job].outputs.result // ""' <<< "$NEEDS")"
-    job_url="$(jq -r --arg job "$job" '.[$job].outputs.run_url // ""' <<< "$NEEDS")"
 
     sarif_files=()
     gate_files=()
@@ -139,9 +136,6 @@ collect() {
       esac
     fi
 
-    jq -n --argjson scanner "$scanner" --argjson findings "$findings" --arg status "$status" \
-      --argjson max "$MAX_STORED_FINDINGS" --arg run_url "${RUN_URL:-}" --arg job_url "$job_url" --argjson order "$i" '
-      def count($s): [$findings[] | select(.severity == $s)] | length;
     # Findings go through a file: a large list would exceed the command-line argument size limit.
     findings_file="$(mktemp)"
     printf '%s' "$findings" > "$findings_file"
