@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
-import cookieParser from 'cookie-parser';
-import type { CookieOptions, Request, RequestHandler, Response } from 'express';
-import jwt from 'jsonwebtoken';
-import { z } from 'zod';
+import { createHash, randomBytes } from 'node:crypto'
+import cookieParser from 'cookie-parser'
+import type { CookieOptions, Request, RequestHandler, Response } from 'express'
+import jwt from 'jsonwebtoken'
+import { z } from 'zod'
 
 const STATE_COOKIE = 'browser_state'
 const developmentSecret = randomBytes(32).toString('hex')
@@ -53,13 +53,13 @@ export function saveBrowserState(req: Request, res: Response): void {
     issuer: 'brilliant-frontend',
     audience: 'browser-state',
     expiresIn: '2h',
-  });
-  res.cookie(STATE_COOKIE, token, { ...cookieOptions(), signed: true });
-  res.locals.csrfToken = req.browserState.csrfToken;
+  })
+  res.cookie(STATE_COOKIE, token, { ...cookieOptions(), signed: true })
+  res.locals.csrfToken = req.browserState.csrfToken
 }
 
 export function createBrowserState(): RequestHandler[] {
-  const secret = process.env.COOKIE_SECRET ?? developmentSecret;
+  const secret = process.env.COOKIE_SECRET ?? developmentSecret
   if (process.env.NODE_ENV === 'production' && Buffer.byteLength(secret) < 32) {
     throw new Error('COOKIE_SECRET must contain at least 32 bytes')
   }
@@ -71,9 +71,11 @@ export function createBrowserState(): RequestHandler[] {
     if (readCookie(req, 'connect.sid')) {
       res.clearCookie('connect.sid', cookieOptions())
     }
-    req.browserStateSecret = secret;
-    req.browserState = newBrowserState();
-    const cookie = readCookie(req, STATE_COOKIE) ? req.signedCookies?.[STATE_COOKIE] : undefined;
+    req.browserStateSecret = secret
+    req.browserState = newBrowserState()
+    const cookie = readCookie(req, STATE_COOKIE)
+      ? req.signedCookies?.[STATE_COOKIE]
+      : undefined
     if (typeof cookie === 'string') {
       try {
         const payload = jwt.verify(cookie, secret, {
@@ -91,9 +93,9 @@ export function createBrowserState(): RequestHandler[] {
         if (!(error instanceof jwt.JsonWebTokenError)) throw error
       }
     }
-    saveBrowserState(req, res);
-    next();
-  };
+    saveBrowserState(req, res)
+    next()
+  }
 
-  return [cookieParser(secret), browserState];
+  return [cookieParser(secret), browserState]
 }
