@@ -101,13 +101,11 @@ describe('product editor service', () => {
     expect(fetchFn.mock.calls[0]?.[1]?.headers).toMatchObject({
       Authorization: 'Bearer admin-token',
     })
-    const denied = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ error: 'Admin access required' }), {
-          status: 403,
-        }),
-      )
+    const denied = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Admin access required' }), {
+        status: 403,
+      }),
+    )
     await expect(
       getProducts('http://backend', denied, {}, 'customer-token'),
     ).rejects.toThrow('HTTP 403')

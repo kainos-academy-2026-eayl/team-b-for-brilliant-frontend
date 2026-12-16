@@ -19,7 +19,8 @@ export function createAdminAuthService(
     async login(email, password) {
       try {
         const result = await adminClient.verifyCredentials(email, password)
-        if (result.status === 'valid') return { status: 'success', accessToken: result.accessToken }
+        if (result.status === 'valid')
+          return { status: 'success', accessToken: result.accessToken }
         return { status: result.status }
       } catch (error) {
         console.error(error)

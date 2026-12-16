@@ -61,9 +61,9 @@ function createFakeService(overrides: Partial<ProfileService> = {}) {
             isQuantityAvailable: true,
             lowStock: true,
           },
-       ],
-       notices: [],
-     }
+        ],
+        notices: [],
+      }
     },
     async getOrders(token) {
       calls.push({ method: 'getOrders', token })
@@ -360,13 +360,19 @@ describe('delete account', () => {
     const agent = await signIn(service)
     const token = csrfFrom((await agent.get('/account')).text)
 
-    const res = await agent.post('/account/delete').type('form').send({ _csrf: token, password: 'correct' })
+    const res = await agent
+      .post('/account/delete')
+      .type('form')
+      .send({ _csrf: token, password: 'correct' })
 
     expect(res.status).toBe(200)
     expect(res.text).toContain('Your account has been deleted')
     expect(res.text).toContain('http-equiv="refresh" content="5;url=/login"')
     expect(res.text).not.toContain('action="/logout"')
-    expect(calls).toContainEqual({ method: 'deleteAccount', token: 'api-token' })
+    expect(calls).toContainEqual({
+      method: 'deleteAccount',
+      token: 'api-token',
+    })
 
     const after = await agent.get('/account')
     expect(after.status).toBe(302)
@@ -392,7 +398,10 @@ describe('delete account', () => {
     const agent = await signIn(service)
     const token = csrfFrom((await agent.get('/account')).text)
 
-    const res = await agent.post('/account/delete').type('form').send({ _csrf: token, password: 'correct' })
+    const res = await agent
+      .post('/account/delete')
+      .type('form')
+      .send({ _csrf: token, password: 'correct' })
 
     expect(res.status).toBe(502)
     expect(res.text).toContain('We could not delete your account right now')
@@ -409,7 +418,10 @@ describe('delete account', () => {
     const agent = await signIn(service)
     const token = csrfFrom((await agent.get('/account')).text)
 
-    const res = await agent.post('/account/delete').type('form').send({ _csrf: token, password: 'correct' })
+    const res = await agent
+      .post('/account/delete')
+      .type('form')
+      .send({ _csrf: token, password: 'correct' })
 
     expect(res.status).toBe(302)
     expect(res.headers.location).toBe('/login?returnTo=%2Faccount')
@@ -424,7 +436,10 @@ describe('delete account', () => {
     const agent = await signIn(service)
     const token = csrfFrom((await agent.get('/account')).text)
 
-    const res = await agent.post('/account/delete').type('form').send({ _csrf: token, password: 'correct' })
+    const res = await agent
+      .post('/account/delete')
+      .type('form')
+      .send({ _csrf: token, password: 'correct' })
 
     expect(res.status).toBe(200)
     expect(res.text).toContain('Your account has been deleted')
@@ -477,7 +492,10 @@ describe('delete account', () => {
     const agent = await signIn(service)
     const token = csrfFrom((await agent.get('/account')).text)
 
-    const res = await agent.post('/account/delete').type('form').send({ _csrf: token })
+    const res = await agent
+      .post('/account/delete')
+      .type('form')
+      .send({ _csrf: token })
 
     expect(res.status).toBe(400)
     expect(calls.some((call) => call.method === 'deleteAccount')).toBe(false)

@@ -1,4 +1,4 @@
-(() => {
+;(() => {
   const toggle = document.getElementById('menu-toggle')
   const menu = document.getElementById('site-menu')
   const overlay = document.getElementById('menu-overlay')

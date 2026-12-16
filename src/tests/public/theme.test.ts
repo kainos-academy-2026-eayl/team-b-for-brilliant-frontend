@@ -68,7 +68,9 @@ describe('shared theme', () => {
     expect(page.dataset.theme).toBe('dark')
     expect(page.attributes.get('aria-checked')).toBe('true')
     expect(page.storage.get('b-brilliant-theme')).toBe('dark')
-    expect(loadTheme(page.storage.get('b-brilliant-theme')).dataset.theme).toBe('dark')
+    expect(loadTheme(page.storage.get('b-brilliant-theme')).dataset.theme).toBe(
+      'dark',
+    )
 
     page.listeners.get('click')?.()
     expect(page.dataset.theme).toBe('light')

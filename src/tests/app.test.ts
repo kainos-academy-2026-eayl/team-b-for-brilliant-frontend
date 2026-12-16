@@ -7,6 +7,25 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+describe('global rate limit', () => {
+  it.each([
+    ['true', 200],
+    ['false', 429],
+  ])(
+    'with RATE_LIMIT_DISABLED=%s, request 101 returns %i',
+    async (disabled, expectedStatus) => {
+      vi.stubEnv('RATE_LIMIT_DISABLED', disabled)
+      const app = createApp()
+
+      for (let i = 0; i < 100; i++) {
+        await request(app).get('/health').expect(200)
+      }
+
+      await request(app).get('/health').expect(expectedStatus)
+    },
+  )
+})
+
 describe('security headers', () => {
   it('prevents framing and hides Express on pages, errors and static assets', async () => {
     const app = createApp()
@@ -16,7 +35,9 @@ describe('security headers', () => {
       request(app).get('/static/theme.js'),
     ])
 
-    expect(responses.map((response) => response.status)).toEqual([200, 403, 200])
+    expect(responses.map((response) => response.status)).toEqual([
+      200, 403, 200,
+    ])
     for (const response of responses) {
       expect(response.headers['x-frame-options']).toBe('DENY')
       expect(response.headers['x-powered-by']).toBeUndefined()
@@ -46,9 +67,13 @@ describe('Content Security Policy', () => {
     expect(policy).not.toContain("'unsafe-inline'")
     expect(nextLogin.headers['content-security-policy']).not.toBe(policy)
     expect(error.status).toBe(403)
-    expect(error.headers['content-security-policy']).toContain("default-src 'self'")
+    expect(error.headers['content-security-policy']).toContain(
+      "default-src 'self'",
+    )
     expect(asset.status).toBe(200)
-    expect(asset.headers['content-security-policy']).toContain("default-src 'self'")
+    expect(asset.headers['content-security-policy']).toContain(
+      "default-src 'self'",
+    )
   })
 
   it('permits connections to the configured backend origin', async () => {

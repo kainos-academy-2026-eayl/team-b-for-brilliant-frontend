@@ -1,24 +1,24 @@
-import type { Discount } from '../models/discount';
-import { DiscountsResponseSchema } from '../schemas/discount';
-import { getApiBaseUrl } from './products';
+import type { Discount } from '../models/discount'
+import { DiscountsResponseSchema } from '../schemas/discount'
+import { getApiBaseUrl } from './products'
 
 export interface NewDiscount {
-  code: string;
-  type: 'percentage' | 'amount';
-  value: string;
-  expiryDate: string;
+  code: string
+  type: 'percentage' | 'amount'
+  value: string
+  expiryDate: string
 }
 
 export class DiscountSaveError extends Error {
   constructor(readonly status: number) {
-    super(`Failed to save discount: HTTP ${status}`);
+    super(`Failed to save discount: HTTP ${status}`)
   }
 }
 
 const BACKEND_TYPES = {
   percentage: 'PERCENTAGE',
   amount: 'AMOUNT_OFF',
-} as const;
+} as const
 
 export async function createDiscount(
   token: string | undefined,
@@ -29,8 +29,8 @@ export async function createDiscount(
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
-  };
-  if (token) headers.Authorization = ['Bearer', token].join(' ');
+  }
+  if (token) headers.Authorization = ['Bearer', token].join(' ')
 
   const response = await fetchFn(new URL('/discounts', baseUrl), {
     method: 'POST',
@@ -38,10 +38,10 @@ export async function createDiscount(
     body: JSON.stringify({ ...discount, type: BACKEND_TYPES[discount.type] }),
     signal: AbortSignal.timeout(5000),
     cache: 'no-store',
-  });
+  })
 
   if (!response.ok) {
-    throw new DiscountSaveError(response.status);
+    throw new DiscountSaveError(response.status)
   }
 }
 
@@ -56,8 +56,8 @@ async function postDiscountAction(
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
-  };
-  if (token) headers.Authorization = ['Bearer', token].join(' ');
+  }
+  if (token) headers.Authorization = ['Bearer', token].join(' ')
 
   const response = await fetchFn(
     new URL(`/discounts/${encodeURIComponent(discountID)}/${action}`, baseUrl),
@@ -68,10 +68,10 @@ async function postDiscountAction(
       signal: AbortSignal.timeout(5000),
       cache: 'no-store',
     },
-  );
+  )
 
   if (!response.ok) {
-    throw new DiscountSaveError(response.status);
+    throw new DiscountSaveError(response.status)
   }
 }
 
@@ -88,7 +88,7 @@ export function deactivateDiscount(
     undefined,
     baseUrl,
     fetchFn,
-  );
+  )
 }
 
 export function activateDiscount(
@@ -105,7 +105,7 @@ export function activateDiscount(
     { expiryDate },
     baseUrl,
     fetchFn,
-  );
+  )
 }
 
 export async function getDiscounts(
@@ -120,16 +120,16 @@ export async function getDiscounts(
     },
     signal: AbortSignal.timeout(5000),
     cache: 'no-store',
-  });
+  })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch discounts: HTTP ${response.status}`);
+    throw new Error(`Failed to fetch discounts: HTTP ${response.status}`)
   }
 
-  const result = DiscountsResponseSchema.safeParse(await response.json());
+  const result = DiscountsResponseSchema.safeParse(await response.json())
   if (!result.success) {
-    throw new Error('Discounts response from backend did not match schema');
+    throw new Error('Discounts response from backend did not match schema')
   }
 
-  return result.data.discounts;
+  return result.data.discounts
 }
