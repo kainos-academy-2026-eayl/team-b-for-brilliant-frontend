@@ -7,6 +7,7 @@ export function safeRedirect(target: unknown, fallback = '/home'): string {
   // Only allow absolute local paths (single leading slash), never protocol-relative.
   if (!value.startsWith('/') || value.startsWith('//')) return fallback
   if (value.includes('\\')) return fallback
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Redirect targets must not contain ASCII control characters.
   if (/[\u0000-\u001F\u007F]/.test(value)) return fallback
 
   try {

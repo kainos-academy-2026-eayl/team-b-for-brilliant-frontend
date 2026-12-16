@@ -25,8 +25,8 @@ a {
 button {
   font: inherit;
 }
-/* biome-ignore lint/complexity/noImportantStyles: Hidden states must override component display rules. */
 [hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: Hidden states must override component display rules. */
   display: none !important;
 }
 :focus-visible {

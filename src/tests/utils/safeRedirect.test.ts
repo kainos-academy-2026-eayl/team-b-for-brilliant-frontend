@@ -14,6 +14,14 @@ describe('safeRedirect', () => {
     expect(safeRedirect('//evil.com')).toBe('/home')
   })
 
+  it('rejects ASCII control characters in local paths', () => {
+    for (const code of [...Array.from({ length: 32 }, (_, i) => i), 127]) {
+      expect(safeRedirect(`/orders${String.fromCharCode(code)}details`)).toBe(
+        '/home',
+      )
+    }
+  })
+
   it('falls back when missing', () => {
     expect(safeRedirect(undefined)).toBe('/home')
   })
