@@ -31,7 +31,7 @@ export function isSafeImageFileName(fileName: string): boolean {
 export function toProxiedImageUrl(
   imageUrl: string,
   baseUrl: string,
-): string | null {
+): string {
   // Invalid backend configuration is an error, not a faulty product image.
   const backendUrl = new URL(baseUrl);
   let url: URL;

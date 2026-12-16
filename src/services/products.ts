@@ -36,10 +36,10 @@ function withProxiedImages(product: Product, baseUrl: string): Product {
   return {
     ...product,
     productImages: product.productImages
-      .flatMap((image) => {
-        const imageUrl = toProxiedImageUrl(image.imageUrl, baseUrl);
-        return imageUrl === null ? [] : [{ ...image, imageUrl }];
-      })
+      .map((image) => ({
+        ...image,
+        imageUrl: toProxiedImageUrl(image.imageUrl, baseUrl),
+      }))
       .sort((productA, productB) => productA.imageOrder - productB.imageOrder),
   };
 }
