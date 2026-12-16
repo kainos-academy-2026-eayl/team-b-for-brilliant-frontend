@@ -35,6 +35,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -68,6 +69,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version-file: ".nvmrc"
@@ -88,6 +91,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
           path: coverage-base
 
@@ -142,6 +146,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       # The baseline is the code before this change; findings already in it don't fail the build.
       - name: Checkout baseline
@@ -150,6 +156,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: trivy-baseline
 
@@ -176,6 +183,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Install Hadolint
         run: |
@@ -263,6 +272,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -374,6 +385,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version-file: ".nvmrc"
@@ -415,6 +428,7 @@ jobs:
       - name: Checkout backend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend
@@ -422,6 +436,7 @@ jobs:
       - name: Checkout frontend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       # The baseline image is built from the code before this change, so only new findings fail.
@@ -431,6 +446,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: team-b-for-brilliant-frontend-baseline
 
@@ -497,6 +513,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -610,12 +628,13 @@ jobs:
       - name: Checkout frontend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       - name: Checkout backend
         uses: actions/checkout@v5
-
         with:
+          persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend
