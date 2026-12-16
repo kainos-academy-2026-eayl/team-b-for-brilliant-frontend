@@ -62,7 +62,7 @@ const GENERIC_ERROR = 'Email or password is incorrect. Please try again.';
 const LOCKED_ERROR = 'Too many failed attempts. Please try again later.';
 const UNAVAILABLE_ERROR =
   'We could not sign you in right now. Please try again later.';
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 export function createAuthRouter(authService: AuthService): Router {
   const router = Router();
