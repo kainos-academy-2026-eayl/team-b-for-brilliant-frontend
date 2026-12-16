@@ -4,6 +4,7 @@
 # Usage:
 #   pr-summary.sh collect <scan-dir> <results-dir>     Turn scan-* artifacts into result files (needs SCANNERS and NEEDS).
 #   pr-summary.sh render  <existing-body|-> <results-dir> <source> <out.md>
+#                         (optional env: SUMMARY_TITLE, SUMMARY_FOOTER, SUMMARY_NO_STATE=1 to omit the state comment)
 #   pr-summary.sh publish <results-dir> <source>       Render, then create or update the PR comment.
 #
 # A result file is JSON: {id, name, status, findingsKnown, findings: [...], url?, actions?: [...], failSeverity?, failAction?}
@@ -286,7 +287,7 @@ RENDER_MAIN='
   | (["critical", "high", "medium", "low"] | map(. as $s | [$results[] | sevcount(.; $s)] | add // 0)) as $tot
   | [
       $marker,
-      "## PR scan summary",
+      "## \($title)",
       "",
       (if $pending then "ℹ️ **No CI pipeline results are available for this commit.** Only the results below have been reported; CI results are added here if it reports for this commit."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
@@ -317,7 +318,7 @@ RENDER_MAIN='
       (if $testSummary then $testSummary, "" else empty end),
       "<sub>" + ([ (if $head != "" then "Commit `\($head[0:7])`" else empty end),
                   (if $sectab != "" then "[Security tab](\($sectab))" else empty end),
-                  "Updated by CI; a new push refreshes this comment" ] | join(" · ")) + "</sub>",
+                  $footer ] | join(" · ")) + "</sub>",
       (if $trimmed then "<sub>Some details were trimmed to fit GitHub\u0027s comment size limit; use the report links for the full list.</sub>" else null end)
     ] | map(select(. != null)) | join("\n")
 '
@@ -359,12 +360,19 @@ render() {
   for level in "${DETAIL_LEVELS[@]}"; do
     read -r topn maxacts storen maxstore <<< "$level"
     local args=(--arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}"
+      --arg title "${SUMMARY_TITLE:-PR scan summary}"
+      --arg footer "${SUMMARY_FOOTER:-Updated by CI; a new push refreshes this comment}"
       --argjson topn "$topn" --argjson maxacts "$maxacts" --argjson storen "$storen"
       --argjson maxstoreacts "$maxstore" --argjson trimmed "$trimmed")
     compacted="$(jq -c "${args[@]}" "$RENDER_DEFS"$'\n'"map(compact)" <<< "$merged")"
     body="$(jq -r "${args[@]}" "$RENDER_DEFS"$'\n'"$RENDER_MAIN" <<< "$compacted")"
     state="$(jq -c . <<< "$compacted" | gzip -n -9 | base64 | tr -d '\n')"
-    printf '%s\n\n%s%s -->\n' "$body" "$STATE_PREFIX" "$state" > "$out"
+    # The state comment lets later runs merge into a PR comment; a standalone report doesn't need it.
+    if [[ -n "${SUMMARY_NO_STATE:-}" ]]; then
+      printf '%s\n' "$body" > "$out"
+    else
+      printf '%s\n\n%s%s -->\n' "$body" "$STATE_PREFIX" "$state" > "$out"
+    fi
     size="$(wc -c < "$out")"
     if [[ "$size" -le "$MAX_BODY_BYTES" ]]; then
       return 0

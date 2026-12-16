@@ -1,9 +1,8 @@
 name: ZAP baseline scan
 
 on:
-  schedule:
-    # 08:00 UTC every day (GitHub cron is always UTC).
-    - cron: "0 8 * * *"
+  # Called by the CI workflow's nightly run so ZAP results appear in the system health report.
+  workflow_call:
   pull_request:
     types: [labeled]
   workflow_dispatch:
@@ -76,9 +75,9 @@ jobs:
           } > zap-summary.md
           cat zap-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      # The combined PR scan summary comment is built from this result by the publish job.
+      # The combined PR scan summary and the nightly health report are built from this result.
       - name: Build result for PR summary
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'push'
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -100,7 +99,7 @@ jobs:
           fi
 
       - name: Upload result for PR summary
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'push'
         uses: actions/upload-artifact@v6
         with:
           name: zap-result

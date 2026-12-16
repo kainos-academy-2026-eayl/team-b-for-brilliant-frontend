@@ -59,8 +59,8 @@ runs:
         LABEL: ${{ inputs.label }}
         EVENT: ${{ github.event_name }}
       run: |
-        if [[ "$EVENT" == "push" ]]; then
-          echo "::warning::No baseline for $LABEL on push; reporting only."
+        if [[ "$EVENT" != "pull_request" ]]; then
+          echo "::warning::No baseline for $LABEL on $EVENT; reporting only."
         else
           echo "::warning::No baseline for $LABEL; failing on ALL fixable HIGH/CRITICAL vulnerabilities."
         fi
@@ -109,12 +109,12 @@ runs:
         # The baseline checkout lives inside the workspace, so exclude it from the gate scan.
         skip-dirs: ${{ inputs.mode == 'fs' && format('node_modules,.git,.cache,trivy-reports,{0}', inputs.baseline != '' && inputs.baseline || 'trivy-baseline') || '' }}
         trivyignores: ${{ inputs.baseline != '' && format('{0}/trivy-reports/{1}.ignore.yaml', github.workspace, inputs.label) || '' }}
-        # The pull request gate already ran; don't turn main red on pre-existing findings.
-        exit-code: ${{ inputs.baseline == '' && github.event_name == 'push' && '0' || '1' }}
+        # The pull request gate already ran; don't turn main red on pre-existing findings (pushes and nightly runs only report).
+        exit-code: ${{ inputs.baseline == '' && github.event_name != 'pull_request' && '0' || '1' }}
 
     # The PR scan summary reads the report and the gate outcome from this artifact.
     - name: Record gate outcome for PR summary
-      if: always() && github.event_name == 'pull_request'
+      if: always() && github.event_name != 'push'
       shell: bash
       env:
         LABEL: ${{ inputs.label }}
@@ -128,7 +128,7 @@ runs:
         echo "$OUTCOME" > "$GITHUB_WORKSPACE/trivy-reports/$LABEL.gate"
 
     - name: Upload report for PR summary
-      if: always() && github.event_name == 'pull_request'
+      if: always() && github.event_name != 'push'
       uses: actions/upload-artifact@v6
       with:
         name: scan-${{ inputs.label }}
