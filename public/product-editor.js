@@ -262,7 +262,7 @@
     if (!button || saving) return
     const index = Number(button.dataset.imageIndex)
     const action = button.dataset.imageAction
-    let nextIndex = index
+    let nextIndex
     if (action === 'remove') {
       const [removed] = images.splice(index, 1)
       if (removed.file) URL.revokeObjectURL(removed.src)

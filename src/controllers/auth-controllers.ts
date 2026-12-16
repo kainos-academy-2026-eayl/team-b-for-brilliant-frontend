@@ -1,6 +1,7 @@
 import { type Request, type Response, Router } from 'express'
 import type { AuthService } from '../services/authService'
 import { safeRedirect } from '../utils/safeRedirect'
+import { isValidEmail } from '../utils/email'
 import { clearAuthentication, signIn, signOut } from '../middleware/authentication'
 import { saveBrowserState, tokenHash } from '../middleware/browserState'
 
@@ -62,7 +63,6 @@ const GENERIC_ERROR = 'Email or password is incorrect. Please try again.';
 const LOCKED_ERROR = 'Too many failed attempts. Please try again later.';
 const UNAVAILABLE_ERROR =
   'We could not sign you in right now. Please try again later.'
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function createAuthRouter(authService: AuthService): Router {
   const router = Router();
@@ -103,7 +103,7 @@ export function createAuthRouter(authService: AuthService): Router {
           .status(status)
           .render('login', { error, email, returnTo, showRegisterLink })
 
-      if (!EMAIL_PATTERN.test(email) || password.length === 0) {
+      if (!isValidEmail(email) || password.length === 0) {
         renderError(401, GENERIC_ERROR)
         return
       }

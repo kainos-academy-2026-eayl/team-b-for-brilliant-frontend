@@ -1,5 +1,6 @@
 import { type Request, type Response, Router } from 'express'
 import { safeRedirect } from '../utils/safeRedirect'
+import { isValidEmail } from '../utils/email'
 import type { AuthService } from '../services/authService'
 import type { RegisterService } from '../services/registerService'
 import { signIn } from '../middleware/authentication'
@@ -25,7 +26,6 @@ const createRegisterLimiter = () =>
     },
   })
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const GENERIC_ERROR = 'Email or password is incorrect. Please try again.'
 const UNAVAILABLE_ERROR =
   'We could not register your account right now. Please try again later.'
@@ -67,7 +67,7 @@ export function createAccountRouter(
           .status(status)
           .render('register', { error, email, returnTo, showRegisterLink })
 
-      if (!EMAIL_PATTERN.test(email)) {
+      if (!isValidEmail(email)) {
         renderError(401, GENERIC_ERROR)
         return
       }

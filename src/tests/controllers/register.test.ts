@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp as createApp } from '../helpers/createTestApp'
 import type { AccountClient } from '../../clients/accountClient'
 import { stubProfileService } from '../helpers/stubProfileService'
+import { isValidEmail } from '../../utils/email'
 
 function registrationClient() {
   return {
@@ -46,6 +47,25 @@ async function registrationForm(accountClient: AccountClient) {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('email validation', () => {
+  it.each([
+    ['user@example.com', true],
+    ['user@a..b', true],
+    ['user@a..', true],
+    ['user@.com', false],
+    ['user@example.', false],
+    ['user@example', false],
+    ['user@@example.com', false],
+    ['user name@example.com', false],
+  ])('validates %s', (email, valid) => {
+    expect(isValidEmail(email)).toBe(valid)
+  })
+
+  it('rejects a long email containing an extra @', () => {
+    expect(isValidEmail(`user@${'!.'.repeat(3000)}@`)).toBe(false)
+  })
+})
 
 describe('registration flow', () => {
   it('renders the shared layout and a protected server-handled form', async () => {
