@@ -111,6 +111,7 @@ export function createApp(options: AppOptions = {}): Express {
     max: 100,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
   })
   app.use(limiter)
 

@@ -7,6 +7,25 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+describe('global rate limit', () => {
+  it.each([
+    ['true', 200],
+    ['false', 429],
+  ])(
+    'with RATE_LIMIT_DISABLED=%s, request 101 returns %i',
+    async (disabled, expectedStatus) => {
+      vi.stubEnv('RATE_LIMIT_DISABLED', disabled)
+      const app = createApp()
+
+      for (let i = 0; i < 100; i++) {
+        await request(app).get('/health').expect(200)
+      }
+
+      await request(app).get('/health').expect(expectedStatus)
+    },
+  )
+})
+
 describe('security headers', () => {
   it('prevents framing and hides Express on pages, errors and static assets', async () => {
     const app = createApp()
