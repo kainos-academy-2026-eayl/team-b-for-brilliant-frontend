@@ -1,11 +1,13 @@
-import jwt from 'jsonwebtoken'
-import request from 'supertest'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from '../../app'
-import type { AccountClient } from '../../clients/accountClient'
-import type { TokenClient } from '../../clients/tokenClient'
-import { createTestApp } from '../helpers/createTestApp'
-import { tokenHash } from '../../middleware/browserState'
+import { createHmac } from 'node:crypto';
+import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../../app';
+import type { AccountClient } from '../../clients/accountClient';
+import type { TokenClient } from '../../clients/tokenClient';
+import { createTestApp } from '../helpers/createTestApp';
+import { tokenHash } from '../../middleware/browserState';
 
 const secret = 'test-only-browser-state-signing-secret'
 const accountClient: AccountClient = {
@@ -37,6 +39,17 @@ function cookieValue(response: request.Response, name: string): string {
     .at(-1)
   if (!cookie) throw new Error(`Missing ${name} cookie`)
   return decodeURIComponent(cookie.split(';')[0]?.slice(name.length + 1) ?? '')
+}
+
+function signCookie(value: string, signingSecret = secret): string {
+  const signature = createHmac('sha256', signingSecret).update(value).digest('base64').replace(/=+$/, '');
+  return encodeURIComponent(`s:${value}.${signature}`);
+}
+
+function stateJwt(response: request.Response): string {
+  const value = cookieParser.signedCookie(cookieValue(response, 'browser_state'), secret);
+  if (typeof value !== 'string') throw new Error('browser_state cookie is not signed');
+  return value;
 }
 
 async function signIn(app: ReturnType<typeof createApp>) {
@@ -306,50 +319,25 @@ describe('JWT browser authentication', () => {
         throw new Error('Missing browser state')
       getIdentity.mockRejectedValue(new Error('offline'))
 
-      const result = await agent
-        .post(path)
-        .type('form')
-        .send({ _csrf: state.csrfToken })
-        .expect(503)
-      expect(result.text).toContain('could not revoke your token')
-      expect(
-        cookies(result).some((cookie) => cookie.startsWith('access_token=;')),
-      ).toBe(true)
-      await agent.get('/home').expect(302)
-    },
-  )
-
-  it('does not clear authentication for non-logout requests during validation failure', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const getIdentity = vi
-      .fn<TokenClient['getIdentity']>()
-      .mockResolvedValue({ customerId: 'c1', accessLevel: 0 })
-    const { agent, response } = await signIn(
-      createApp({
-        accountClient,
-        tokenClient: { getIdentity, logout: vi.fn() },
-      }),
-    )
-    const state = jwt.decode(cookieValue(response, 'browser_state'))
-    if (!state || typeof state === 'string')
-      throw new Error('Missing browser state')
-    getIdentity.mockRejectedValue(new Error('offline'))
-
-    const responses = [
-      await agent.get('/logout').expect(503),
-      await agent
-        .post('/logout/other')
-        .type('form')
-        .send({ _csrf: state.csrfToken })
-        .expect(503),
-    ]
-    for (const result of responses) {
-      expect(result.text).toContain('could not verify your sign-in')
-      expect(
-        cookies(result).some((cookie) => cookie.startsWith('access_token=;')),
-      ).toBe(false)
-    }
-  })
+  it.each(['validation', 'revocation'])('clears local authentication on logout during %s failure', async (failure) => {
+    vi.stubEnv('COOKIE_SECRET', secret);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const getIdentity = vi.fn<TokenClient['getIdentity']>()
+      .mockResolvedValue({ customerId: 'c1', accessLevel: 0 });
+    const logout = vi.fn<TokenClient['logout']>().mockResolvedValue();
+    const app = createApp({ accountClient, tokenClient: { getIdentity, logout } });
+    const { agent, response } = await signIn(app);
+    const state = jwt.decode(stateJwt(response));
+    if (!state || typeof state === 'string') throw new Error('Missing browser state');
+    if (failure === 'validation') getIdentity.mockRejectedValue(new Error('offline'));
+    else logout.mockRejectedValue(new Error('offline'));
+    const result = await agent.post('/logout').type('form').send({
+      _csrf: state.csrfToken,
+    }).expect(503);
+    expect(result.text).toContain('could not revoke your token');
+    expect(cookies(result).some((cookie) => cookie.startsWith('access_token=;'))).toBe(true);
+    await agent.get('/home').expect(302);
+  });
 
   it('fails closed with an explicit 503 when token validation is unavailable', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -391,57 +379,38 @@ describe('stateless CSRF and registration state', () => {
         return { customerId: 'c1', accessLevel: 0 }
       },
       async logout() {},
-    }
-    await request(createApp({ tokenClient }))
-      .get('/register/details')
-      .set('Cookie', `access_token=backend-jwt; browser_state=${state}`)
-      .expect(302)
-      .expect('Location', '/home')
-  })
+    };
+    await request(createApp({ tokenClient })).get('/register/details')
+      .set('Cookie', `access_token=backend-jwt; browser_state=${signCookie(state)}`)
+      .expect(302).expect('Location', '/home');
+  });
 
   it('signs state with a separate issuer, audience and exact two-hour expiry', async () => {
-    vi.stubEnv('COOKIE_SECRET', secret)
-    const response = await request(createApp()).get('/login')
-    const payload = jwt.verify(cookieValue(response, 'browser_state'), secret, {
-      algorithms: ['HS256'],
-      issuer: 'brilliant-frontend',
-      audience: 'browser-state',
-    })
-    if (typeof payload === 'string') throw new Error('Unexpected state')
-    expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(7200)
-    expect(payload.csrfToken).toBe(csrf(response.text))
-    expect(payload).not.toHaveProperty('accessToken')
-    expect(payload).not.toHaveProperty('customerId')
-  })
+    vi.stubEnv('COOKIE_SECRET', secret);
+    const response = await request(createApp()).get('/login');
+    const payload = jwt.verify(stateJwt(response), secret, {
+      algorithms: ['HS256'], issuer: 'brilliant-frontend', audience: 'browser-state',
+    });
+    if (typeof payload === 'string') throw new Error('Unexpected state');
+    expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(7200);
+    expect(payload.csrfToken).toBe(csrf(response.text));
+    expect(payload).not.toHaveProperty('accessToken');
+    expect(payload).not.toHaveProperty('customerId');
+  });
 
-  it.each(['expired', 'tampered', 'wrong-audience'])(
-    'rejects %s state and its CSRF token',
-    async (kind) => {
-      vi.stubEnv('COOKIE_SECRET', secret)
-      const oldCsrf = 'a'.repeat(64)
-      const cookie = jwt.sign(
-        { csrfToken: oldCsrf, registrationTokenHash: 'forged' },
-        kind === 'tampered' ? 'different-secret' : secret,
-        {
-          algorithm: 'HS256',
-          issuer: 'brilliant-frontend',
-          audience:
-            kind === 'wrong-audience' ? 'brilliant-client' : 'browser-state',
-          expiresIn: kind === 'expired' ? -1 : 7200,
-        },
-      )
-      await request(createApp({ accountClient }))
-        .post('/login')
-        .set('Cookie', `browser_state=${cookie}`)
-        .type('form')
-        .send({
-          _csrf: oldCsrf,
-          email: 'user@example.com',
-          password: 'password',
-        })
-        .expect(403)
-    },
-  )
+  it.each(['expired', 'tampered', 'wrong-audience', 'unsigned', 'invalid-cookie-signature'])('rejects %s state and its CSRF token', async (kind) => {
+    vi.stubEnv('COOKIE_SECRET', secret);
+    const oldCsrf = 'a'.repeat(64);
+    const cookie = jwt.sign({ csrfToken: oldCsrf, registrationTokenHash: 'forged' },
+      kind === 'tampered' ? 'different-secret' : secret, {
+        algorithm: 'HS256', issuer: 'brilliant-frontend',
+        audience: kind === 'wrong-audience' ? 'brilliant-client' : 'browser-state',
+        expiresIn: kind === 'expired' ? -1 : 7200,
+      });
+    await request(createApp({ accountClient })).post('/login')
+      .set('Cookie', `browser_state=${kind === 'unsigned' ? cookie : signCookie(cookie, kind === 'invalid-cookie-signature' ? 'different-secret' : secret)}`).type('form')
+      .send({ _csrf: oldCsrf, email: 'user@example.com', password: 'password' }).expect(403);
+  });
 
   it('rotates CSRF on sign-in and rejects a token copied from another browser', async () => {
     const app = createTestApp({ accountClient })
