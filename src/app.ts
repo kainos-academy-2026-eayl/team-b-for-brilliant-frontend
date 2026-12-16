@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import express, { type Express, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
@@ -181,6 +182,10 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(express.urlencoded({ extended: false, limit: '10kb' }))
   app.use(createBrowserState())
   app.use(csrfProtection)
+  app.post(['/logout', '/admin/account/logout'], (_req, res, next) => {
+    res.locals.isLogoutRequest = true
+    next()
+  })
   app.use(
     createAuthentication(
       options.tokenClient ?? createTokenClient(getApiBaseUrl()),

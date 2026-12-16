@@ -283,6 +283,74 @@ describe('JWT browser authentication', () => {
     },
   )
 
+  it.each([
+    '/logout/',
+    '/LOGOUT',
+    '/admin/account/logout/',
+    '/ADMIN/ACCOUNT/LOGOUT',
+  ])(
+    'clears local authentication during validation failure for logout route %s',
+    async (path) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const getIdentity = vi
+        .fn<TokenClient['getIdentity']>()
+        .mockResolvedValue({ customerId: 'c1', accessLevel: 0 })
+      const { agent, response } = await signIn(
+        createApp({
+          accountClient,
+          tokenClient: { getIdentity, logout: vi.fn() },
+        }),
+      )
+      const state = jwt.decode(cookieValue(response, 'browser_state'))
+      if (!state || typeof state === 'string')
+        throw new Error('Missing browser state')
+      getIdentity.mockRejectedValue(new Error('offline'))
+
+      const result = await agent
+        .post(path)
+        .type('form')
+        .send({ _csrf: state.csrfToken })
+        .expect(503)
+      expect(result.text).toContain('could not revoke your token')
+      expect(
+        cookies(result).some((cookie) => cookie.startsWith('access_token=;')),
+      ).toBe(true)
+      await agent.get('/home').expect(302)
+    },
+  )
+
+  it('does not clear authentication for non-logout requests during validation failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const getIdentity = vi
+      .fn<TokenClient['getIdentity']>()
+      .mockResolvedValue({ customerId: 'c1', accessLevel: 0 })
+    const { agent, response } = await signIn(
+      createApp({
+        accountClient,
+        tokenClient: { getIdentity, logout: vi.fn() },
+      }),
+    )
+    const state = jwt.decode(cookieValue(response, 'browser_state'))
+    if (!state || typeof state === 'string')
+      throw new Error('Missing browser state')
+    getIdentity.mockRejectedValue(new Error('offline'))
+
+    const responses = [
+      await agent.get('/logout').expect(503),
+      await agent
+        .post('/logout/other')
+        .type('form')
+        .send({ _csrf: state.csrfToken })
+        .expect(503),
+    ]
+    for (const result of responses) {
+      expect(result.text).toContain('could not verify your sign-in')
+      expect(
+        cookies(result).some((cookie) => cookie.startsWith('access_token=;')),
+      ).toBe(false)
+    }
+  })
+
   it('fails closed with an explicit 503 when token validation is unavailable', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const tokenClient: TokenClient = {
