@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +33,17 @@ function cookieValue(response: request.Response, name: string): string {
   const cookie = cookies(response).filter((value) => value.startsWith(`${name}=`)).at(-1);
   if (!cookie) throw new Error(`Missing ${name} cookie`);
   return decodeURIComponent(cookie.split(';')[0]?.slice(name.length + 1) ?? '');
+}
+
+function signCookie(value: string): string {
+  const signature = createHmac('sha256', secret).update(value).digest('base64').replace(/=+$/, '');
+  return encodeURIComponent(`s:${value}.${signature}`);
+}
+
+function stateJwt(response: request.Response): string {
+  const value = cookieParser.signedCookie(cookieValue(response, 'browser_state'), secret);
+  if (typeof value !== 'string') throw new Error('browser_state cookie is not signed');
+  return value;
 }
 
 async function signIn(app: ReturnType<typeof createApp>) {
@@ -171,13 +184,14 @@ describe('JWT browser authentication', () => {
   });
 
   it.each(['validation', 'revocation'])('clears local authentication on logout during %s failure', async (failure) => {
+    vi.stubEnv('COOKIE_SECRET', secret);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const getIdentity = vi.fn<TokenClient['getIdentity']>()
       .mockResolvedValue({ customerId: 'c1', accessLevel: 0 });
     const logout = vi.fn<TokenClient['logout']>().mockResolvedValue();
     const app = createApp({ accountClient, tokenClient: { getIdentity, logout } });
     const { agent, response } = await signIn(app);
-    const state = jwt.decode(cookieValue(response, 'browser_state'));
+    const state = jwt.decode(stateJwt(response));
     if (!state || typeof state === 'string') throw new Error('Missing browser state');
     if (failure === 'validation') getIdentity.mockRejectedValue(new Error('offline'));
     else logout.mockRejectedValue(new Error('offline'));
@@ -215,14 +229,14 @@ describe('stateless CSRF and registration state', () => {
       async logout() {},
     };
     await request(createApp({ tokenClient })).get('/register/details')
-      .set('Cookie', `access_token=backend-jwt; browser_state=${state}`)
+      .set('Cookie', `access_token=backend-jwt; browser_state=${signCookie(state)}`)
       .expect(302).expect('Location', '/home');
   });
 
   it('signs state with a separate issuer, audience and exact two-hour expiry', async () => {
     vi.stubEnv('COOKIE_SECRET', secret);
     const response = await request(createApp()).get('/login');
-    const payload = jwt.verify(cookieValue(response, 'browser_state'), secret, {
+    const payload = jwt.verify(stateJwt(response), secret, {
       algorithms: ['HS256'], issuer: 'brilliant-frontend', audience: 'browser-state',
     });
     if (typeof payload === 'string') throw new Error('Unexpected state');
@@ -232,7 +246,7 @@ describe('stateless CSRF and registration state', () => {
     expect(payload).not.toHaveProperty('customerId');
   });
 
-  it.each(['expired', 'tampered', 'wrong-audience'])('rejects %s state and its CSRF token', async (kind) => {
+  it.each(['expired', 'tampered', 'wrong-audience', 'unsigned'])('rejects %s state and its CSRF token', async (kind) => {
     vi.stubEnv('COOKIE_SECRET', secret);
     const oldCsrf = 'a'.repeat(64);
     const cookie = jwt.sign({ csrfToken: oldCsrf, registrationTokenHash: 'forged' },
@@ -242,7 +256,7 @@ describe('stateless CSRF and registration state', () => {
         expiresIn: kind === 'expired' ? -1 : 7200,
       });
     await request(createApp({ accountClient })).post('/login')
-      .set('Cookie', `browser_state=${cookie}`).type('form')
+      .set('Cookie', `browser_state=${kind === 'unsigned' ? cookie : signCookie(cookie)}`).type('form')
       .send({ _csrf: oldCsrf, email: 'user@example.com', password: 'password' }).expect(403);
   });
 
