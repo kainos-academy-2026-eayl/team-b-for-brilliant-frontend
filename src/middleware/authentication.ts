@@ -84,6 +84,6 @@ export function createAuthentication(client: TokenClient): RequestHandler {
       validationFailure(req, res, next)
       return
     }
-    next()
+    next();
   }
 }
