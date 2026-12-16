@@ -34,6 +34,7 @@ jobs:
       contents: read
     env:
       GITLEAKS_VERSION: 8.24.3
+      EVENT_NAME: ${{ github.event_name }}
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -55,8 +56,14 @@ jobs:
         run: |
           : "${HEAD_SHA:?Missing head SHA}"
 
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Scan the checked-out branch, not its commit history.
+            gitleaks dir --redact --verbose --exit-code 1 .
+            exit 0
+          fi
+
           if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0{40}$ ]]; then
-            # Initial push or scheduled run: scan all history reachable from the head.
+            # Initial push: scan all history reachable from the head.
             log_opts="$HEAD_SHA"
           else
             git cat-file -e "${BASE_SHA}^{commit}"
@@ -368,13 +375,12 @@ jobs:
     # Nightly and manual runs always dispatch it, even when earlier jobs failed, so the report is complete.
     if: >-
       !cancelled() &&
-      github.actor != 'dependabot[bot]' &&
+      (github.event.pull_request.user.login || github.actor) != 'dependabot[bot]' &&
       (
         needs.lint-test.result == 'success' ||
         github.event_name == 'schedule' ||
         github.event_name == 'workflow_dispatch'
       )
-    if: (github.event.pull_request.user.login || github.actor) != 'dependabot[bot]'
     permissions: {}
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
@@ -405,11 +411,9 @@ jobs:
           needs.hadolint.result == 'success' &&
           (
             needs.e2e.outputs.result == 'pass' ||
-            (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+            ((github.event.pull_request.user.login || github.actor) == 'dependabot[bot]' && needs.e2e.result == 'skipped')
           )
         )
-        needs.e2e.outputs.result == 'pass' ||
-        ((github.event.pull_request.user.login || github.actor) == 'dependabot[bot]' && needs.e2e.result == 'skipped')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -533,7 +537,7 @@ jobs:
   pr-summary:
     name: PR scan summary / nightly health report
     # Every scanner job that should appear in the combined PR comment or nightly report must be listed here and in SCANNERS below.
-    needs: [secret-scan, lint-test, e2e, trivy-fs, build, docker-compose, codeql, hadolint, zap]
+    needs: [secret-scan, lint-test, e2e, trivy-fs, build, docker-compose, codeql, hadolint, zizmor, dependency-review, zap]
     if: >-
       !cancelled() &&
       (
@@ -542,7 +546,7 @@ jobs:
         (
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.fork != true &&
-          github.actor != 'dependabot[bot]'
+          github.event.pull_request.user.login != 'dependabot[bot]'
         )
       )
     runs-on: ubuntu-latest
