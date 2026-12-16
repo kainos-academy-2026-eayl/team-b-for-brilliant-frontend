@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import cookieParser from 'cookie-parser';
 import type { CookieOptions, Request, RequestHandler, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -51,11 +52,11 @@ export function saveBrowserState(req: Request, res: Response): void {
     audience: 'browser-state',
     expiresIn: '2h',
   });
-  res.cookie(STATE_COOKIE, token, cookieOptions());
+  res.cookie(STATE_COOKIE, token, { ...cookieOptions(), signed: true });
   res.locals.csrfToken = req.browserState.csrfToken;
 }
 
-export function createBrowserState(): RequestHandler {
+export function createBrowserState(): RequestHandler[] {
   const secret = process.env.COOKIE_SECRET ?? developmentSecret;
   if (process.env.NODE_ENV === 'production' && Buffer.byteLength(secret) < 32) {
     throw new Error('COOKIE_SECRET must contain at least 32 bytes');
@@ -64,14 +65,14 @@ export function createBrowserState(): RequestHandler {
     throw new Error('COOKIE_SECRET is required in production');
   }
 
-  return (req, res, next) => {
+  const browserState: RequestHandler = (req, res, next) => {
     if (readCookie(req, 'connect.sid')) {
       res.clearCookie('connect.sid', cookieOptions());
     }
     req.browserStateSecret = secret;
     req.browserState = newBrowserState();
-    const cookie = readCookie(req, STATE_COOKIE);
-    if (cookie) {
+    const cookie = readCookie(req, STATE_COOKIE) ? req.signedCookies?.[STATE_COOKIE] : undefined;
+    if (typeof cookie === 'string') {
       try {
         const payload = jwt.verify(cookie, secret, {
           algorithms: ['HS256'],
@@ -91,4 +92,6 @@ export function createBrowserState(): RequestHandler {
     saveBrowserState(req, res);
     next();
   };
+
+  return [cookieParser(secret), browserState];
 }
