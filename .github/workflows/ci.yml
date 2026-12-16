@@ -67,6 +67,7 @@ jobs:
         with:
           node-version-file: ".nvmrc"
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
       - name: Test
@@ -286,6 +287,59 @@ jobs:
           path: ${{ runner.temp }}/codeql/*.sarif
           retention-days: 1
 
+  dependency-review:
+    name: OSV dependency scan
+    if: github.event_name == 'pull_request'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.7.1
+    with:
+      scan-args: --lockfile=./package-lock.json
+      fail-on-vuln: false
+      upload-sarif: false
+  zizmor:
+    name: zizmor workflow scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor
+        run: python3 -m pip install --user zizmor==1.16.3
+
+      - name: Scan workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/zizmor"
+          "$(python3 -m site --user-base)/bin/zizmor" --format sarif --no-exit-codes .github > "$RUNNER_TEMP/zizmor/zizmor.sarif"
+
+      - name: Upload SARIF to Security tab
+        if: github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/zizmor/zizmor.sarif
+          category: zizmor
+
+      - name: Upload SARIF for PR summary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-zizmor
+          path: ${{ runner.temp }}/zizmor/zizmor.sarif
+          retention-days: 1
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -415,7 +469,7 @@ jobs:
   pr-summary:
     name: PR scan summary
     # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql, hadolint]
+    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, codeql, hadolint, zizmor, dependency-review]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -449,6 +503,14 @@ jobs:
           pattern: scan-*
           path: scans
 
+      - name: Download dependency review report
+        if: needs.dependency-review.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: OSV Scanner SARIF file
+          path: scans/scan-dependency-review
+
       # To add a scanner: upload a `scan-<id>` artifact from its job, add the job to `needs`, and add an entry here.
       # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the suggested fix.
       # Entries are listed in the order they appear in the comment.
@@ -469,7 +531,9 @@ jobs:
               {"id": "hadolint", "name": "Hadolint Dockerfile lint", "job": "hadolint",
                "failSeverity": "high",
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
-              {"id": "codeql", "name": "CodeQL", "job": "codeql"}
+              {"id": "codeql", "name": "CodeQL", "job": "codeql"},
+              {"id": "dependency-review", "name": "OSV dependency scan", "job": "dependency-review"},
+              {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
 
@@ -491,11 +555,12 @@ jobs:
         run: |
           if node --test .github/scripts/test-summary.test.mjs &&
              node .github/scripts/test-summary.mjs test-summary-reports > test-and-coverage-summary.md; then
-            jq -Rs '{kind: "test-summary", markdown: .}' test-and-coverage-summary.md > results/test-summary.json
+            :
           else
             echo "::warning::Test and coverage summary generation failed; check the logs."
-            jq -n '{kind: "test-summary", markdown: "## Test and coverage summary\n\nTest and coverage results are unavailable."}' > results/test-summary.json
+            printf '%s\n' '## Test and coverage summary' '' 'Test and coverage results are unavailable.' > test-and-coverage-summary.md
           fi
+          jq -Rs '{kind: "test-summary", markdown: .}' test-and-coverage-summary.md > results/test-summary.json
 
       - name: Post or update PR comment
         env:

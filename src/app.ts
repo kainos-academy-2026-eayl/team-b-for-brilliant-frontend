@@ -1,10 +1,9 @@
-import { randomBytes } from 'node:crypto'
-import type { IncomingMessage, ServerResponse } from 'node:http'
-import path from 'node:path'
-import express, { type Express, type Request, type Response } from 'express'
-import rateLimit from 'express-rate-limit'
-import helmet from 'helmet'
-import nunjucks from 'nunjucks'
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import express, { type Express, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import nunjucks from 'nunjucks';
 import {
   type AccountClient,
   createAccountClient,
@@ -160,6 +159,19 @@ export function createApp(options: AppOptions = {}): Express {
     }),
   )
   app.use('/assets', express.static(path.resolve('src/public')))
+
+  // Before body parsing, browser state and CSRF so rejected requests still count.
+  // Health checks and logouts are exempt; logout has its own throttle that still clears local auth.
+  app.use(rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: (req) => process.env.RATE_LIMIT_DISABLED === 'true'
+      || req.path === '/health'
+      || (req.method === 'POST'
+        && (req.path === '/logout' || req.path === '/admin/account/logout')),
+  }));
 
   app.use(
     '/products/:productID/edit',
