@@ -89,4 +89,21 @@ describe('admin pages', () => {
 
     expect((await agent.get('/admin/account')).status).toBe(302);
   });
+
+  it('ignores a next destination that is not on the allowlist', async () => {
+    const agent = request.agent(createApp({ adminAuthService }));
+    const token = extractToken((await agent.get('/admin/login')).text);
+    const response = await agent
+      .post('/admin/login')
+      .type('form')
+      .send({
+        _csrf: token,
+        email: 'a@b-brilliant.com',
+        password: 'correct',
+        next: '/products/p1/edit',
+      });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.location).toBe('/admin/account');
+  });
 });

@@ -14,6 +14,12 @@ describe('safeRedirect', () => {
     expect(safeRedirect('//evil.com')).toBe('/home');
   });
 
+  it('rejects paths browsers normalise to another host', () => {
+    expect(safeRedirect('/\t/evil.com')).toBe('/home');
+    expect(safeRedirect('/\\evil.com')).toBe('/home');
+    expect(safeRedirect('/.//evil.com')).toBe('/home');
+  });
+
   it('falls back when missing', () => {
     expect(safeRedirect(undefined)).toBe('/home');
   });
