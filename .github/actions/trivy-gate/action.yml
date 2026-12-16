@@ -129,7 +129,7 @@ runs:
 
     - name: Upload report for PR summary
       if: always() && github.event_name != 'push'
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@v7
       with:
         name: scan-${{ inputs.label }}
         path: |
