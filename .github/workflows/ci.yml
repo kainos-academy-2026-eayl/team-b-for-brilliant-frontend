@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -68,10 +68,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: ".nvmrc"
       - run: npm ci
@@ -89,7 +89,7 @@ jobs:
         id: base-checkout
         if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
@@ -117,7 +117,7 @@ jobs:
         id: test-reports
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-test-summary
           path: |
@@ -145,7 +145,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -154,7 +154,7 @@ jobs:
         id: baseline-checkout
         if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ env.BASE_SHA }}
@@ -182,7 +182,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -244,7 +244,7 @@ jobs:
 
       - name: Upload report for PR summary
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-hadolint
           path: |
@@ -271,7 +271,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -298,7 +298,7 @@ jobs:
 
       - name: Upload SARIF for PR summary
         if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-codeql
           path: ${{ runner.temp }}/codeql/*.sarif
@@ -328,7 +328,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -351,7 +351,7 @@ jobs:
 
       - name: Upload SARIF for PR summary
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-zizmor
           path: ${{ runner.temp }}/zizmor/zizmor.sarif
@@ -384,10 +384,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: ".nvmrc"
           cache: npm
@@ -426,7 +426,7 @@ jobs:
           done
 
       - name: Checkout backend
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
@@ -434,7 +434,7 @@ jobs:
           path: team-b-for-brilliant-backend
 
       - name: Checkout frontend
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           path: team-b-for-brilliant-frontend
@@ -444,14 +444,14 @@ jobs:
         id: baseline-checkout
         if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: team-b-for-brilliant-frontend-baseline
 
       - name: Setup Node.js for backend
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: team-b-for-brilliant-backend/.nvmrc
           cache: npm
@@ -512,12 +512,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
 
@@ -525,7 +525,7 @@ jobs:
       - name: Download scan reports
         # No artifacts exist when every scan was skipped, for example after a secret scan failure.
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: scan-*
           path: scans
@@ -533,7 +533,7 @@ jobs:
       - name: Download dependency review report
         if: needs.dependency-review.result == 'success'
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: OSV Scanner SARIF file
           path: scans/scan-dependency-review
@@ -567,7 +567,7 @@ jobs:
       - name: Download frontend test reports
         id: reports
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: frontend-test-summary
           path: test-summary-reports
@@ -626,13 +626,13 @@ jobs:
       COOKIE_SECRET: ${{ secrets.COOKIE_SECRET }}
     steps:
       - name: Checkout frontend
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       - name: Checkout backend
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
@@ -640,7 +640,7 @@ jobs:
           path: team-b-for-brilliant-backend
 
       - name: Setup Node.js for backend
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: team-b-for-brilliant-backend/.nvmrc
           cache: npm
