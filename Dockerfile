@@ -26,7 +26,7 @@ COPY views ./views
 COPY public ./public
 COPY src/public ./src/public
 
-USER node
+USER 1000:1000
 
 EXPOSE 3000
 
