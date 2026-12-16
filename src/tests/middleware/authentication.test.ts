@@ -183,7 +183,11 @@ describe('JWT browser authentication', () => {
     await agent.get('/home').expect(302);
   });
 
-  it.each(['validation', 'revocation'])('clears local authentication on logout during %s failure', async (failure) => {
+  it.each([
+    ['/logout', 'validation'],
+    ['/admin/account/logout', 'validation'],
+    ['/logout', 'revocation'],
+  ])('clears local authentication on POST %s during %s failure', async (path, failure) => {
     vi.stubEnv('COOKIE_SECRET', secret);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const getIdentity = vi.fn<TokenClient['getIdentity']>()
@@ -195,7 +199,7 @@ describe('JWT browser authentication', () => {
     if (!state || typeof state === 'string') throw new Error('Missing browser state');
     if (failure === 'validation') getIdentity.mockRejectedValue(new Error('offline'));
     else logout.mockRejectedValue(new Error('offline'));
-    const result = await agent.post('/logout').type('form').send({
+    const result = await agent.post(path).type('form').send({
       _csrf: state.csrfToken,
     }).expect(503);
     expect(result.text).toContain('could not revoke your token');
@@ -203,13 +207,13 @@ describe('JWT browser authentication', () => {
     await agent.get('/home').expect(302);
   });
 
-  it('fails closed with an explicit 503 when token validation is unavailable', async () => {
+  it.each(['/home', '/logout'])('fails closed without signing out on GET %s when validation is unavailable', async (path) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const tokenClient: TokenClient = {
       async getIdentity() { throw new Error('offline'); },
       async logout() {},
     };
-    const response = await request(createApp({ tokenClient })).get('/home')
+    const response = await request(createApp({ tokenClient })).get(path)
       .set('Cookie', 'access_token=backend-jwt').expect(503);
     expect(response.text).toContain('could not verify your sign-in');
     expect(cookies(response).some((cookie) => cookie.startsWith('access_token=;'))).toBe(false);
