@@ -27,10 +27,7 @@ export function isSafeImageFileName(fileName: string): boolean {
  * Maps a backend image URL to a path served by this frontend, so the browser never
  * needs to reach the backend directly. Faulty URLs use the local placeholder.
  */
-export function toProxiedImageUrl(
-  imageUrl: string,
-  baseUrl: string,
-): string {
+export function toProxiedImageUrl(imageUrl: string, baseUrl: string): string {
   // Invalid backend configuration is an error, not a faulty product image.
   const backendUrl = new URL(baseUrl)
   let url: URL
