@@ -26,8 +26,7 @@ const createRegisterLimiter = () =>
     },
   })
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
-const GENERIC_ERROR = 'Email or password is incorrect. Please try again.';
+const GENERIC_ERROR = 'Email or password is incorrect. Please try again.'
 const UNAVAILABLE_ERROR =
   'We could not register your account right now. Please try again later.'
 
