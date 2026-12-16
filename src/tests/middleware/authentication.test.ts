@@ -35,8 +35,8 @@ function cookieValue(response: request.Response, name: string): string {
   return decodeURIComponent(cookie.split(';')[0]?.slice(name.length + 1) ?? '');
 }
 
-function signCookie(value: string): string {
-  const signature = createHmac('sha256', secret).update(value).digest('base64').replace(/=+$/, '');
+function signCookie(value: string, signingSecret = secret): string {
+  const signature = createHmac('sha256', signingSecret).update(value).digest('base64').replace(/=+$/, '');
   return encodeURIComponent(`s:${value}.${signature}`);
 }
 
@@ -246,7 +246,7 @@ describe('stateless CSRF and registration state', () => {
     expect(payload).not.toHaveProperty('customerId');
   });
 
-  it.each(['expired', 'tampered', 'wrong-audience', 'unsigned'])('rejects %s state and its CSRF token', async (kind) => {
+  it.each(['expired', 'tampered', 'wrong-audience', 'unsigned', 'invalid-cookie-signature'])('rejects %s state and its CSRF token', async (kind) => {
     vi.stubEnv('COOKIE_SECRET', secret);
     const oldCsrf = 'a'.repeat(64);
     const cookie = jwt.sign({ csrfToken: oldCsrf, registrationTokenHash: 'forged' },
@@ -256,7 +256,7 @@ describe('stateless CSRF and registration state', () => {
         expiresIn: kind === 'expired' ? -1 : 7200,
       });
     await request(createApp({ accountClient })).post('/login')
-      .set('Cookie', `browser_state=${kind === 'unsigned' ? cookie : signCookie(cookie)}`).type('form')
+      .set('Cookie', `browser_state=${kind === 'unsigned' ? cookie : signCookie(cookie, kind === 'invalid-cookie-signature' ? 'different-secret' : secret)}`).type('form')
       .send({ _csrf: oldCsrf, email: 'user@example.com', password: 'password' }).expect(403);
   });
 
