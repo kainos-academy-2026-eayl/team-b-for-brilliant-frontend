@@ -96,10 +96,10 @@ export function createProductEditorService(
     return {
       ...product,
       productImages: product.productImages
-        .flatMap((image) => {
-          const imageUrl = toProxiedImageUrl(image.imageUrl, baseUrl)
-          return imageUrl ? [{ ...image, imageUrl }] : []
-        })
+        .map((image) => ({
+          ...image,
+          imageUrl: toProxiedImageUrl(image.imageUrl, baseUrl),
+        }))
         .sort((first, second) => first.imageOrder - second.imageOrder),
     }
   }
