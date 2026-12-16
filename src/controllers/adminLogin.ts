@@ -8,6 +8,31 @@ import { safeRedirect } from '../utils/safeRedirect';
 import { signIn } from '../middleware/authentication';
 
 const DEFAULT_DESTINATION = '/admin/account';
+const ALLOWED_DESTINATIONS: readonly string[] = [DEFAULT_DESTINATION];
+const PRODUCT_EDITOR_PATH = /^\/products\/([^/?#]+)\/edit(?:[?#].*)?$/;
+const PRODUCT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const resolveProductEditor = (path: string): string | undefined => {
+    const encodedID = PRODUCT_EDITOR_PATH.exec(path)?.[1];
+    if (!encodedID) return undefined;
+    let productID: string;
+    try {
+        productID = decodeURIComponent(encodedID);
+    } catch {
+        return undefined;
+    }
+    return PRODUCT_ID.test(productID)
+        ? `/products/${encodeURIComponent(productID)}/edit`
+        : undefined;
+};
+
+// Returns an allowlisted constant or a path rebuilt from validated parts, never the user-supplied string.
+const resolveDestination = (target: unknown): string => {
+    const requested = safeRedirect(target, DEFAULT_DESTINATION);
+    return ALLOWED_DESTINATIONS.find((destination) => destination === requested)
+        ?? resolveProductEditor(requested)
+        ?? DEFAULT_DESTINATION;
+};
 const INVALID_ERROR = 'Invalid email or password.';
 const LOCKED_ERROR = 'Too many attempts. Please try again later.';
 const UNAVAILABLE_ERROR = 'Something went wrong. Please try again.';
@@ -28,7 +53,7 @@ const createLoginLimiter = (
     handler: (req, res) => {
         res.status(429).render('admin-login', {
             email: String(req.body?.email ?? '').trim().toLowerCase(),
-            next: safeRedirect(req.body?.next, DEFAULT_DESTINATION),
+            next: resolveDestination(req.body?.next),
             errors: { form: LOCKED_ERROR },
         });
     },
@@ -45,7 +70,7 @@ export function createAdminLoginRouter(
     );
 
     router.get('/', (req: Request, res: Response) => {
-        const next = safeRedirect(req.query.next, DEFAULT_DESTINATION);
+        const next = resolveDestination(req.query.next);
         if (req.auth?.accessLevel === 1) {
             res.redirect(next);
             return;
@@ -57,7 +82,7 @@ export function createAdminLoginRouter(
         const body = req.body ?? {};
         const email = String(body.email ?? '').trim().toLowerCase();
         const password = String(body.password ?? '');
-        const next = safeRedirect(body.next, DEFAULT_DESTINATION);
+        const next = resolveDestination(body.next);
 
         const emailError = !email
             ? 'Enter your email.'

@@ -111,6 +111,32 @@ describe('admin product editing', () => {
     expect(service.load).not.toHaveBeenCalled()
   })
 
+  it('returns a signed-out admin to the product editor after sign-in', async () => {
+    const { agent, service } = setup()
+    const editor = await agent.get('/products/p1/edit').expect(302)
+    expect(editor.headers.location).toBe(
+      '/admin/login?next=%2Fproducts%2Fp1%2Fedit',
+    )
+    const login = await agent
+      .get('/admin/login?next=%2Fproducts%2Fp1%2Fedit')
+      .expect(200)
+    const next = /name="next" value="([^"]+)"/.exec(login.text)?.[1]
+    expect(next).toBe('/products/p1/edit')
+    const signedIn = await agent
+      .post('/admin/login')
+      .type('form')
+      .send({
+        _csrf: token(login.text),
+        email: 'admin@b-brilliant.com',
+        password: 'correct',
+        next,
+      })
+      .expect(302)
+    expect(signedIn.headers.location).toBe('/products/p1/edit')
+    await agent.get('/products/p1/edit').expect(200)
+    expect(service.load).toHaveBeenCalledWith('p1', 'admin-token')
+  })
+
   it('shares the customer catalog and detail page, offers admin editing and persists a JSON save', async () => {
     const { app, agent, service, signIn, fetchProducts, fetchProduct } = setup()
     const customerCatalog = await request(app)

@@ -89,4 +89,24 @@ describe('admin pages', () => {
 
     expect((await agent.get('/admin/account')).status).toBe(302);
   });
+
+  it.each(['/admin/users', '/products/bad%20id/edit'])(
+    'ignores the unsupported next destination %s',
+    async (next) => {
+      const agent = request.agent(createApp({ adminAuthService }));
+      const token = extractToken((await agent.get('/admin/login')).text);
+      const response = await agent
+        .post('/admin/login')
+        .type('form')
+        .send({
+          _csrf: token,
+          email: 'a@b-brilliant.com',
+          password: 'correct',
+          next,
+        });
+
+      expect(response.status).toBe(302);
+      expect(response.headers.location).toBe('/admin/account');
+    },
+  );
 });
