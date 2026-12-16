@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import express, { type Express, type Request, type Response } from 'express'
+import rateLimit from 'express-rate-limit'
 import helmet from 'helmet'
 import nunjucks from 'nunjucks'
 import {
@@ -104,6 +105,14 @@ export function createApp(options: AppOptions = {}): Express {
   const isProd = process.env.NODE_ENV === 'production'
 
   if (isProd) app.set('trust proxy', 1)
+
+  const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+  })
+  app.use(limiter)
 
   const apiOrigin = process.env.API_BASE_URL
     ? new URL(process.env.API_BASE_URL).origin
