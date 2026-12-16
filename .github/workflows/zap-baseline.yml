@@ -38,7 +38,7 @@ jobs:
 
       - name: ZAP baseline scan
         id: zap
-        uses: zaproxy/action-baseline@v0.15.0
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
           target: ${{ env.ZAP_TARGET_URL }}
           allow_issue_writing: false
@@ -89,7 +89,9 @@ jobs:
                findings: [.site[].alerts[]
                  | {severity: ({"3": "high", "2": "medium", "1": "low"}[.riskcode | tostring] // "info"),
                     rule: .name,
-                    title: "\(.name) (\(.count) instance\(if (.count | tonumber) == 1 then "" else "s" end))"}]}
+                    title: "\(.name) (\(.count) instance\(if (.count | tonumber) == 1 then "" else "s" end))",
+                    location: (.instances[0].uri // null),
+                    guide: ((.solution // "") | gsub("<[^>]*>"; " ") | gsub("\\s+"; " ") | ltrimstr(" ") | if . == "" then null else . end)}]}
               | . + {status: (if (.findings | length) > 0 then "warn" else "pass" end)}' "$report" > zap-result/zap.json
           else
             jq -n --arg url "$RUN_URL" \
@@ -121,6 +123,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Download ZAP result
         uses: actions/download-artifact@v7

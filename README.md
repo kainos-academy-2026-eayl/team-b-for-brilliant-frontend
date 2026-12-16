@@ -69,12 +69,13 @@ Never commit your `.env` file. It is listed in [.gitignore](.gitignore). The qui
 | --- | --- | --- |
 | `npm run dev` | `tsx watch src/index.ts` | Runs the service from TypeScript source and restarts on file changes. Use this while developing. |
 | `npm run format` | `biome format --write src` | Formats application source files. |
+| `npm run format:check` | `biome format src` | Fails if any source file is not formatted, without changing files. CI runs this. |
 | `npm run lint` | `biome lint src` | Lints application source files. |
 | `npm run typecheck` | `tsc` | Checks types without emitting files. |
 | `npm test` | `vitest run` | Runs automated tests in `src/tests/`, grouped by controllers, services and utilities. Browser tests in `e2e/` are not included. |
 | `npm run build` | `tsc` then `esbuild` | Type-checks, then bundles the service into `dist/index.js` for production. |
 | `npm start` | `node dist/index.js` | Runs the built output. Requires `npm run build` first. |
-Before pushing, run `npm run format`, `npm run lint`, `npm run typecheck`, and `npm run build`.
+Before pushing, run `npm run format`, `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm run build`.
 
 ## Docker Compose CI
 
@@ -348,9 +349,10 @@ migrating from Express sessions.
 
 Logout calls `POST /auth/logout`. Invalid, expired or revoked tokens clear
 authentication and protected pages redirect to sign-in. Validation outages
-fail closed with HTTP 503; logout clears local cookies even if validation or
-revocation is unavailable and explicitly reports that revocation could not be
-confirmed. Dynamic responses use `Cache-Control: no-store`. CSRF protection
+return HTTP 503 without signing users out, except on `POST /logout` and
+`POST /admin/account/logout`. Both logout routes clear local authentication
+even if validation or revocation is unavailable and explicitly report that
+revocation could not be confirmed. Dynamic responses use `Cache-Control: no-store`. CSRF protection
 remains required for every state-changing form, with a new CSRF token on sign-in
 and sign-out. No token is stored in localStorage or rendered into HTML.
 

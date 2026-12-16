@@ -28,7 +28,7 @@ runs:
 
     - name: Scan baseline
       if: inputs.baseline != ''
-      uses: aquasecurity/trivy-action@v0.36.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       env:
         TRIVY_IMAGE_SRC: ${{ inputs.mode == 'image' && 'docker' || '' }}
       with:
@@ -71,7 +71,7 @@ runs:
     - name: Scan for SARIF report
       id: sarif-scan
       if: github.event.pull_request.head.repo.fork != true
-      uses: aquasecurity/trivy-action@v0.36.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       env:
         TRIVY_IMAGE_SRC: ${{ inputs.mode == 'image' && 'docker' || '' }}
       with:
@@ -96,7 +96,7 @@ runs:
 
     - name: Gate scan
       id: gate
-      uses: aquasecurity/trivy-action@v0.36.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       env:
         TRIVY_IMAGE_SRC: ${{ inputs.mode == 'image' && 'docker' || '' }}
       with:

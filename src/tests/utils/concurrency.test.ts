@@ -25,10 +25,14 @@ describe('mapWithConcurrency', () => {
   })
 
   it('keeps results in input order even when mappers finish out of order', async () => {
-    const results = await mapWithConcurrency([30, 10, 20, 0], 2, async (milliseconds) => {
-      await delay(milliseconds)
-      return milliseconds
-    })
+    const results = await mapWithConcurrency(
+      [30, 10, 20, 0],
+      2,
+      async (milliseconds) => {
+        await delay(milliseconds)
+        return milliseconds
+      },
+    )
 
     expect(results).toEqual([30, 10, 20, 0])
   })

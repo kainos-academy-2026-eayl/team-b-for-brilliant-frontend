@@ -22,6 +22,8 @@ on:
     - cron: "0 0 * * *"
 
   workflow_dispatch:
+permissions:
+  contents: read
 
 jobs:
   secret-scan:
@@ -39,6 +41,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -67,14 +70,19 @@ jobs:
     name: Lint and Test
     needs: secret-scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version-file: ".nvmrc"
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run lint
-      - run: npm run format
+      - run: npm run format:check
       - name: Test
         id: test
         run: |
@@ -88,6 +96,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
           path: coverage-base
 
@@ -98,7 +107,6 @@ jobs:
         working-directory: coverage-base
         run: |
           npm ci
-          npm run format
           "$GITHUB_WORKSPACE/node_modules/.bin/vitest" run --coverage \
             --coverage.include='src/**/*.ts' --coverage.exclude='src/tests/**' \
             --coverage.reporter=json-summary --coverage.reportsDirectory="$RUNNER_TEMP/coverage-base-pending"
@@ -142,6 +150,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       # The baseline is the code before this change; findings already in it don't fail the build.
       - name: Checkout baseline
@@ -150,6 +160,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: trivy-baseline
 
@@ -176,6 +187,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Install Hadolint
         run: |
@@ -185,15 +198,17 @@ jobs:
 
       # Runs before the gate so findings reach the Security tab and the PR summary even when the gate fails.
       # Hadolint SARIF has no rule severities, so they are added here (error: high, warning: medium, otherwise low)
-      # for the PR summary to rank the findings.
+      # for the PR summary to rank the findings. The message and a docs link are kept for its suggested fixes.
       - name: Report Dockerfile findings
         run: |
           mkdir -p "$RUNNER_TEMP/hadolint-report"
           git ls-files -z '*Dockerfile*' \
             | xargs -0 -r "$RUNNER_TEMP/hadolint" --no-fail --format sarif \
-            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level}]
+            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level, message: .message.text}]
                 | unique_by(.id)
-                | map({id, shortDescription: {text: .id},
+                | map({id, shortDescription: {text: (.message // .id)},
+                       helpUri: (if (.id | startswith("SC")) then "https://www.shellcheck.net/wiki/\(.id)"
+                                 else "https://github.com/hadolint/hadolint/wiki/\(.id)" end),
                        properties: {"security-severity": ({"error": "8.0", "warning": "5.0"}[.level] // "2.0")}})))' \
             > "$RUNNER_TEMP/hadolint-report/hadolint.sarif"
 
@@ -261,6 +276,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -291,6 +308,59 @@ jobs:
           path: ${{ runner.temp }}/codeql/*.sarif
           retention-days: 1
 
+  dependency-review:
+    name: OSV dependency scan
+    if: github.event_name == 'pull_request'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: --lockfile=./package-lock.json
+      fail-on-vuln: false
+      upload-sarif: false
+  zizmor:
+    name: zizmor workflow scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor
+        run: python3 -m pip install --user zizmor==1.16.3
+
+      - name: Scan workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/zizmor"
+          "$(python3 -m site --user-base)/bin/zizmor" --format sarif --no-exit-codes .github > "$RUNNER_TEMP/zizmor/zizmor.sarif"
+
+      - name: Upload SARIF to Security tab
+        if: github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/zizmor/zizmor.sarif
+          category: zizmor
+
+      - name: Upload SARIF for PR summary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-zizmor
+          path: ${{ runner.temp }}/zizmor/zizmor.sarif
+          retention-days: 1
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -304,6 +374,8 @@ jobs:
         github.event_name == 'schedule' ||
         github.event_name == 'workflow_dispatch'
       )
+    if: (github.event.pull_request.user.login || github.actor) != 'dependabot[bot]'
+    permissions: {}
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
       E2E_DISPATCH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
@@ -336,11 +408,17 @@ jobs:
             (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
           )
         )
+        needs.e2e.outputs.result == 'pass' ||
+        ((github.event.pull_request.user.login || github.actor) == 'dependabot[bot]' && needs.e2e.result == 'skipped')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version-file: ".nvmrc"
@@ -377,7 +455,7 @@ jobs:
     steps:
       # Dependabot PRs cannot read repository secrets, so they use throwaway values.
       - name: Generate throwaway secrets for Dependabot
-        if: github.actor == 'dependabot[bot]'
+        if: (github.event.pull_request.user.login || github.actor) == 'dependabot[bot]'
         working-directory: .
         run: |
           for name in JWT_SECRET COOKIE_SECRET; do
@@ -389,6 +467,7 @@ jobs:
       - name: Checkout backend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend
@@ -396,6 +475,7 @@ jobs:
       - name: Checkout frontend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       # The baseline image is built from the code before this change, so only new findings fail.
@@ -405,6 +485,7 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           ref: ${{ env.BASE_SHA }}
           path: team-b-for-brilliant-frontend-baseline
 
@@ -477,6 +558,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -492,8 +575,17 @@ jobs:
           pattern: scan-*
           path: scans
 
+      - name: Download dependency review report
+        if: needs.dependency-review.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: OSV Scanner SARIF file
+          path: scans/scan-dependency-review
+
       # To add a scanner: upload a `scan-<id>` artifact from its job, add the job to `needs`, and add an entry here.
-      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the next step.
+      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the suggested fix.
+      # Entries are listed in the order they appear in the comment.
       - name: Collect scan results
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -520,7 +612,9 @@ jobs:
               {"id": "hadolint", "name": "Hadolint Dockerfile lint", "job": "hadolint",
                "failSeverity": "high",
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
-              {"id": "codeql", "name": "CodeQL", "job": "codeql"}
+              {"id": "codeql", "name": "CodeQL", "job": "codeql"},
+              {"id": "dependency-review", "name": "OSV dependency scan", "job": "dependency-review"},
+              {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
 
@@ -542,11 +636,12 @@ jobs:
         run: |
           if node --test .github/scripts/test-summary.test.mjs &&
              node .github/scripts/test-summary.mjs test-summary-reports > test-and-coverage-summary.md; then
-            jq -Rs '{kind: "test-summary", markdown: .}' test-and-coverage-summary.md > results/test-summary.json
+            :
           else
             echo "::warning::Test and coverage summary generation failed; check the logs."
-            jq -n '{kind: "test-summary", markdown: "## Test and coverage summary\n\nTest and coverage results are unavailable."}' > results/test-summary.json
+            printf '%s\n' '## Test and coverage summary' '' 'Test and coverage results are unavailable.' > test-and-coverage-summary.md
           fi
+          jq -Rs '{kind: "test-summary", markdown: .}' test-and-coverage-summary.md > results/test-summary.json
 
       # ZAP builds its own result file (see zap-baseline.yml); it only exists on nightly runs.
       - name: Download ZAP result
@@ -619,6 +714,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: docker-compose
     timeout-minutes: 20
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: team-b-for-brilliant-backend
@@ -629,12 +726,13 @@ jobs:
       - name: Checkout frontend
         uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: team-b-for-brilliant-frontend
 
       - name: Checkout backend
         uses: actions/checkout@v5
-
         with:
+          persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-backend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-backend
