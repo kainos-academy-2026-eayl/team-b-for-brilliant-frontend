@@ -133,7 +133,7 @@ export function createApp(options: AppOptions = {}): Express {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'", cspNonce],
           styleSrc: ["'self'", cspNonce],
-          imgSrc: ["'self'", 'data:', 'http:', 'https:'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
           connectSrc: apiOrigin ? ["'self'", apiOrigin] : ["'self'"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],

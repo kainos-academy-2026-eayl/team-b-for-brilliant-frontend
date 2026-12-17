@@ -75,6 +75,8 @@ describe('Content Security Policy', () => {
     expect(policy).toContain("frame-ancestors 'none'")
     expect(policy).toContain("form-action 'self'")
     expect(policy).not.toContain("'unsafe-inline'")
+    expect(policy).toContain("img-src 'self' data: blob:")
+    expect(policy).not.toMatch(/(?:^|[\s;])(?:https?:|\*)(?=[\s;]|$)/)
     expect(nextLogin.headers['content-security-policy']).not.toBe(policy)
     expect(error.status).toBe(403)
     expect(error.headers['content-security-policy']).toContain(
