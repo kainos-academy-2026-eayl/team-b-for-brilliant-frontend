@@ -313,5 +313,10 @@ export function createApp(options: AppOptions = {}): Express {
     ),
   )
 
+  // Without this, Express's default 404 overwrites the CSP and drops frame-ancestors.
+  app.use((_req: Request, res: Response) => {
+    res.status(404).render('error', { message: 'Page not found' })
+  })
+
   return app
 }
