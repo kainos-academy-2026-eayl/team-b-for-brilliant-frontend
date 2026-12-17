@@ -46,6 +46,20 @@ describe('security headers', () => {
       "frame-ancestors 'none'",
     )
   })
+
+  it.each(['/robots.txt', '/static', '/assets'])(
+    'keeps the full policy on %s instead of the Express default response',
+    async (path) => {
+      const response = await request(createApp()).get(path)
+
+      expect(response.status).toBe(404)
+      expect(response.headers.location).toBeUndefined()
+      expect(response.headers['x-frame-options']).toBe('DENY')
+      expect(response.headers['content-security-policy']).toContain(
+        "frame-ancestors 'none'",
+      )
+    },
+  )
 })
 
 describe('Content Security Policy', () => {
@@ -65,6 +79,8 @@ describe('Content Security Policy', () => {
     expect(policy).toContain("frame-ancestors 'none'")
     expect(policy).toContain("form-action 'self'")
     expect(policy).not.toContain("'unsafe-inline'")
+    expect(policy).toContain("img-src 'self' data: blob:")
+    expect(policy).not.toMatch(/(?:^|[\s;])(?:https?:|\*)(?=[\s;]|$)/)
     expect(nextLogin.headers['content-security-policy']).not.toBe(policy)
     expect(error.status).toBe(403)
     expect(error.headers['content-security-policy']).toContain(

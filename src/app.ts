@@ -133,7 +133,7 @@ export function createApp(options: AppOptions = {}): Express {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'", cspNonce],
           styleSrc: ["'self'", cspNonce],
-          imgSrc: ["'self'", 'data:', 'http:', 'https:'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
           connectSrc: apiOrigin ? ["'self'", apiOrigin] : ["'self'"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],
@@ -152,7 +152,10 @@ export function createApp(options: AppOptions = {}): Express {
     noCache: !isProd,
   })
   app.set('view engine', 'njk')
-  app.use('/static', express.static(path.resolve('public')))
+  app.use(
+    '/static',
+    express.static(path.resolve('public'), { index: false, redirect: false }),
+  )
   app.use(
     '/images',
     express.static(path.resolve('public/images'), {
@@ -160,7 +163,13 @@ export function createApp(options: AppOptions = {}): Express {
       redirect: false,
     }),
   )
-  app.use('/assets', express.static(path.resolve('src/public')))
+  app.use(
+    '/assets',
+    express.static(path.resolve('src/public'), {
+      index: false,
+      redirect: false,
+    }),
+  )
 
   // Before body parsing, browser state and CSRF so rejected requests still count.
   // Health checks and logouts are exempt; logout has its own throttle that still clears local auth.
@@ -312,6 +321,11 @@ export function createApp(options: AppOptions = {}): Express {
       options.getSecurityQuestions,
     ),
   )
+
+  // Without this, Express's default 404 overwrites the CSP and drops frame-ancestors.
+  app.use((_req: Request, res: Response) => {
+    res.status(404).render('error', { message: 'Page not found' })
+  })
 
   return app
 }
