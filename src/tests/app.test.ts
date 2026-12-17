@@ -47,15 +47,19 @@ describe('security headers', () => {
     )
   })
 
-  it('keeps the full policy on unknown routes such as /robots.txt', async () => {
-    const response = await request(createApp()).get('/robots.txt')
+  it.each(['/robots.txt', '/static', '/assets'])(
+    'keeps the full policy on %s instead of the Express default response',
+    async (path) => {
+      const response = await request(createApp()).get(path)
 
-    expect(response.status).toBe(404)
-    expect(response.headers['x-frame-options']).toBe('DENY')
-    expect(response.headers['content-security-policy']).toContain(
-      "frame-ancestors 'none'",
-    )
-  })
+      expect(response.status).toBe(404)
+      expect(response.headers.location).toBeUndefined()
+      expect(response.headers['x-frame-options']).toBe('DENY')
+      expect(response.headers['content-security-policy']).toContain(
+        "frame-ancestors 'none'",
+      )
+    },
+  )
 })
 
 describe('Content Security Policy', () => {

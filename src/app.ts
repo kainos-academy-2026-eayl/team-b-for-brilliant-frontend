@@ -152,7 +152,10 @@ export function createApp(options: AppOptions = {}): Express {
     noCache: !isProd,
   })
   app.set('view engine', 'njk')
-  app.use('/static', express.static(path.resolve('public')))
+  app.use(
+    '/static',
+    express.static(path.resolve('public'), { index: false, redirect: false }),
+  )
   app.use(
     '/images',
     express.static(path.resolve('public/images'), {
@@ -160,7 +163,13 @@ export function createApp(options: AppOptions = {}): Express {
       redirect: false,
     }),
   )
-  app.use('/assets', express.static(path.resolve('src/public')))
+  app.use(
+    '/assets',
+    express.static(path.resolve('src/public'), {
+      index: false,
+      redirect: false,
+    }),
+  )
 
   // Before body parsing, browser state and CSRF so rejected requests still count.
   // Health checks and logouts are exempt; logout has its own throttle that still clears local auth.
